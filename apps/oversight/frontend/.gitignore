@@ -1,0 +1,21 @@
+.vite/
+.vite-temp/
+.tmp/
+*.tsbuildinfo
+coverage/
+*.log*
+
+*.env*
+*.env.*
+!.env.example
+
+node_modules/
+dist/
+dist-ssr/
+
+# Local editor and operating-system files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
