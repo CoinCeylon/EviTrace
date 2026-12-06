@@ -1,5 +1,4 @@
 // EviTrace cardano domain types
-
 export type HexString = string;
 
 export type VerificationKeyHash = HexString;
@@ -55,8 +54,8 @@ export type RegistrySpendAction = {
 
 // Evidence Validator
 
-export interface EvidneceValidatorParameters {
-    institution: Institution[];
+export interface EvidenceValidatorParameters {
+    institutions: Institution[];
 }
 
 export interface EvidenceAssetId {
@@ -112,3 +111,4 @@ export type EvidenceSpendAction = | {
     reportCommitment: Commitment;
     eventCommitment: Commitment;
 };
+
