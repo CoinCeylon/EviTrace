@@ -1,10 +1,17 @@
-node_modules
-# Keep environment variables out of version control
+node_modules/
+dist/
+coverage/
+.gad-data/
 .env
-
-/src/generated/prisma
-
-# Local Prisma tool guides
-/.agents/skills/prisma-*/
-/.claude/skills/prisma-*/
-/.windsurf/skills/prisma-*/
+.env.*
+!.env.example
+keys.json
+*.sqlite
+*.sqlite-*
+*.db
+*.pem
+*.key
+*.skey
+*.zip
+*.bak
+package-lock.json

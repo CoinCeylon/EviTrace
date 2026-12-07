@@ -1,0 +1,18 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: gad_demo
+      POSTGRES_USER: gad
+      POSTGRES_PASSWORD: gad_local_demo_only
+    ports:
+      - "127.0.0.1:5543:5432"
+    volumes:
+      - gad_demo_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gad -d gad_demo"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+volumes:
+  gad_demo_data:
