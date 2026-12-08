@@ -84,7 +84,7 @@ export function assertOutputReference(
         reference.outputIndex < 0
     ) {
         throw new Error(
-            "Output index must be a non-negative ssafe integer"
+            "Output index must be a non-negative safe integer"
         );
     }
 }
