@@ -12,3 +12,4 @@ export * from "./cardano/serialization.js";
 export * from "./cardano/deserialization.js";
 export * from "./cardano/assets.js";
 export * from "./cardano/contracts.js";
+export * from "./cardano/deployment.js";
