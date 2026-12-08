@@ -112,3 +112,21 @@ export type EvidenceSpendAction = | {
     eventCommitment: Commitment;
 };
 
+// Parameterized cardani contract configuration
+export type CardanoNetworkId = 0 | 1;
+
+export interface ParameterizedContract {
+    script: {
+        code: HexString;
+        version: "V3";
+    };
+
+    policyId: PolicyId;
+    address: string;
+    networkId: CardanoNetworkId;
+}
+
+export interface SupervisorRegistryContract extends ParameterizedContract {
+    registryAssetName: AssetName;
+    registryAssetUnit: string;
+}
