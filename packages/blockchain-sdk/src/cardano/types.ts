@@ -130,3 +130,31 @@ export interface SupervisorRegistryContract extends ParameterizedContract {
     registryAssetName: AssetName;
     registryAssetUnit: string;
 }
+
+// Cardano deployment configuration
+export type CardanoNetwork = "preprod" | "preview" | "mainnet";
+
+export interface InstitutionDeploymentInput extends SupervisorRegistryParameters {
+    id: string;
+    kind: InstitutionKind;
+}
+
+export interface CardanoDeploymentInput {
+    network: CardanoNetwork;
+    institutions: InstitutionDeploymentInput[];
+}
+
+export interface DeployedInstitution {
+    id: string;
+    administrator: VerificationKeyHash;
+    seed: OutputReference;
+    institution: Institution;
+    registry: SupervisorRegistryContract;
+}
+
+export interface CardanoDeploymentConfig {
+    network: CardanoNetwork;
+    networkId: CardanoNetworkId;
+    institutions: DeployedInstitution[];
+    evidence: ParameterizedContract;
+}
