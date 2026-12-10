@@ -42,3 +42,9 @@ tmp/
 temp/
 
 uploads/
+
+# Cardano Preprod integration testing credentials
+/packages/blockchain-sdk/.env.preprod-test 
+
+#Temperory Aiken debugging bluepprint
+/blockchain/cardano/plutus.debug.json
