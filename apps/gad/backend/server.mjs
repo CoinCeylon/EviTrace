@@ -68,7 +68,77 @@ export async function createGad({dir=process.env.GAD_DATA_DIR||path.join(here,'.
  if(p==='/api/v1/auth/login'&&m==='POST'){const b=await body(req);const ip=req.socket.remoteAddress;const a=attempts.get(ip)||{count:0,until:Date.now()+60000};if(a.until<Date.now()){a.count=0;a.until=Date.now()+60000}requireThat(a.count<12,429,'Too many sign-in attempts');a.count++;attempts.set(ip,a);requireThat(text(b.user,100)&&text(b.password,200)&&users.get(b.user)?.active&&timingSafeEqual(scryptSync(b.password,users.get(b.user).salt,32),Buffer.from(users.get(b.user).passwordHash,'hex')),401,'Invalid demo credentials');const token=randomBytes(32).toString('hex');attempts.delete(ip);const s={user:b.user,role:users.get(b.user).role,exp:Date.now()+30*60*1000};sessions.set(token,s);res.setHeader('Set-Cookie',`gad_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=1800`);return json(res,200,s)}
  const s=session(req);if(p==='/api/v1/auth/me'&&m==='GET')return json(res,200,{user:s.user,role:s.role,exp:s.exp});if(p==='/api/v1/auth/logout'&&m==='POST'){sessions.delete(s.token);res.setHeader('Set-Cookie','gad_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return json(res,200,{ok:true})}
  if(p==='/api/v1/admin/accounts'){requireThat(s.role==='admin',403,'IT administrator access required');if(m==='GET')return json(res,200,[...users.values()].map(publicAccount));requireThat(m==='POST',405,'Method not allowed');const b=await body(req);return await serial(async()=>{requireThat(users.get(s.user)?.active,403,'Account inactive');requireThat(b&&typeof b==='object',400,'Object required');if(b.action==='create'){requireThat(['officer','examiner','supervisor'].includes(b.role)&&typeof b.user==='string'&&/^[A-Z0-9-]{4,50}$/.test(b.user)&&text(b.password,200)&&b.password.length>=12,400,'Operational role, uppercase ID and password of at least 12 characters required');requireThat(!users.has(b.user),409,'Account already exists');const a=newAccount(b.user,b.role,b.password,s.user);await db.accountPut(a);users.set(a.user,a)}else if(b.action==='set-active'){const a=users.get(b.user);requireThat(a&&['officer','examiner','supervisor'].includes(a.role),403,'Protected account: administrator cannot manage Treasurer, administrator or recipients');requireThat(typeof b.active==='boolean',400,'Active flag required');const why=reason(b);const next={...a,active:b.active,history:[...a.history,{action:b.active?'ACTIVATED':'DEACTIVATED',actor:s.user,reason:why,at:now()}]};await db.accountPut(next);users.set(a.user,next);for(const [token,ss] of sessions)if(ss.user===a.user)sessions.delete(token)}else fail(400,'Unknown account action');return json(res,200,[...users.values()].map(publicAccount))})}
- if(p==='/api/v1/wallet/queue'&&m==='GET'){requireThat(['officer','examiner','supervisor','treasurer'].includes(s.role),403,'Transaction access denied');const rows=await db.all();return json(res,200,{transactions:rows.flatMap(r=>Object.values(r.transactions).filter(t=>txVisible(s,t)).map(t=>txView(t,s))),balanceLovelace:s.role==='treasurer'?await walletBalance():null,simulation:true})}
+ if(p==='/api/v1/wallet/connect'){
+  requireThat(
+    ['officer','examiner','supervisor','treasurer'].includes(s.role),
+    403,'Wallet connection access denied'
+  );
+
+  requireThat(m==='POST',405,'Method not allowed');
+
+  const b=await body(req);
+
+  session(req);
+
+  requireThat(
+    b&&typeof b==='object'&&!Array.isArray(b),
+    400,'Wallet information object required'
+  );
+
+  const allowed=[
+    'cardanoAddress',
+    'cardanoNetworkId',
+    'midnightAddress',
+    'midnightConnection'
+  ];
+
+  requireThat(
+    Object.keys(b).length===allowed.length &&
+    Object.keys(b).every(k=>allowed.includes(k)),
+    400,'Unexpected wallet information fields'
+  );
+
+  requireThat(
+    typeof b.cardanoAddress==='string' &&
+    b.cardanoAddress.length<=256 &&
+    /^addr_test1[023456789acdefghjklmnpqrstuvwxyz]{10,}$/.test(b.cardanoAddress),
+    400,'Invalid Cardano testnet address format'
+  );
+
+  requireThat(
+    b.cardanoNetworkId===0,
+    400,'Cardano testnet required'
+  );
+
+  requireThat(
+    typeof b.midnightAddress==='string' &&
+    b.midnightAddress.length<=256 &&
+    /^mn_addr_preprod1[023456789acdefghjklmnpqrstuvwxyz]{10,}$/.test(b.midnightAddress),
+    400,'Invalid Midnight Preprod address format'
+  );
+
+  const connection=b.midnightConnection;
+
+  requireThat(
+    connection &&
+    typeof connection==='object' &&
+    !Array.isArray(connection) &&
+    Object.keys(connection).length===2 &&
+    connection.status==='connected' &&
+    connection.networkId==='preprod',
+    400,'Midnight Preprod connection required'
+  );
+
+  // Read-only integration test.
+  // Do not persist addresses or change account permissions.
+  // These claims do not establish cryptographic ownership.
+
+  return json(res,200,{
+    message:'Wallet information received',
+    ownershipVerified:false
+  });
+}
+if(p==='/api/v1/wallet/queue'&&m==='GET'){requireThat(['officer','examiner','supervisor','treasurer'].includes(s.role),403,'Transaction access denied');const rows=await db.all();return json(res,200,{transactions:rows.flatMap(r=>Object.values(r.transactions).filter(t=>txVisible(s,t)).map(t=>txView(t,s))),balanceLovelace:s.role==='treasurer'?await walletBalance():null,simulation:true})}
  if(p==='/api/v1/wallet/action'&&m==='POST'){const b=await body(req);requireThat(b&&text(b.id,100)&&text(b.intentHash,64),400,'Intent required');return await serial(async()=>{requireThat(users.get(s.user)?.active,403,'Account inactive');const r=(await db.all()).find(r=>Object.hasOwn(r.transactions,b.id));const t=r?.transactions[b.id];requireThat(t&&txVisible(s,t),403,'Transaction access denied');checkIntent(t,b);const initiator=t.intent.initiator;const isOrigin=s.user===initiator&&['officer','examiner'].includes(s.role);const isTreasurer=s.role==='treasurer'&&s.user===t.intent.feePayer;const status=t.status;
  if(b.action==='authorize'){if(status==='Awaiting initiator'){requireThat(isOrigin,403,'Originating officer or examiner required');approve(t,s,'initiator');t.status='Awaiting supervisor'}else if(status==='Awaiting supervisor'){supervisor(s);approve(t,s,'supervisor');t.status='Awaiting treasurer'}else if(status==='Awaiting treasurer'){requireThat(isTreasurer,403,'Treasurer required');requireThat(t.approvals.length===2&&t.approvals.every(a=>users.get(a.actor)?.active),409,'Previous authorization unavailable; contact administrator');requireThat(await walletBalance()>=t.intent.feeLovelace,409,'Insufficient demo ADA; transaction remains pending');approve(t,s,'treasurer');t.status='Submitted';t.txId='DEMO-'+randomUUID()}else fail(409,'Authorization is not available in this state')}
  else if(b.action==='reject'){supervisor(s);requireThat(status==='Awaiting supervisor',409,'Only requests awaiting supervisor can be rejected');t.error=reason(b);t.status='Rejected'}

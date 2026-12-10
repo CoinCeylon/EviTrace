@@ -28,3 +28,142 @@ test('five roles, admin boundaries, all four event authorizations, report confir
 
 test('insufficient demo balance leaves supervisor-approved fee request pending',()=>harness(async h=>{const {req,login}=h;const o=await login('GAD-OFFICER-01'),s=await login('GAD-SUPERVISOR-01'),t=await login('GAD-TREASURER-01');await req(route+'inspection',inspection,o);await req(route+'decision',{decision:'ACCEPTED',inspection},o);const list=await data(req('/wallet/queue',undefined,o));const x=list.transactions[0];const b={id:x.intent.id,intentHash:x.intentHash,action:'authorize'};await req('/wallet/action',b,o);await req('/wallet/action',b,s);await req('/wallet/action',b,t,409);const q=await data(req('/wallet/queue',undefined,t));assert.equal(q.transactions[0].status,'Awaiting treasurer');assert.equal(q.transactions[0].approvals.length,2);assert.equal(q.balanceLovelace,0);await req(route+'assignment',{examiner:'GAD-EXAMINER-01'},o,409)}, {demoBalanceLovelace:0}));
 test('legacy issued record survives startup without invented wallet approvals',()=>harness(async h=>{const {req,login,restart}=h;const r=await h.app.db.get('TR-002');r.workflowVersion=2;r.decision={decision:'ACCEPTED',officerRef:'GAD-OFFICER-01'};r.exam={status:'Report Issued'};r.transactions={'TR-002-RECEIPT':{status:'Confirmed',simulation:true}};await h.app.db.put(r);await restart();const x=await h.app.db.get('TR-002');assert.equal(x.workflowVersion,3);assert.equal(x.exam.status,'Report Issued');assert.equal(x.transactions['TR-002-RECEIPT'].intent,undefined);assert.match(x.legacyWorkflow,/before five-role/);const t=await login('GAD-TREASURER-01');assert.equal((await data(req('/wallet/queue',undefined,t))).transactions.length,0);await restart();assert.equal((await h.app.db.get('TR-002')).workflowVersion,3)}));
+
+
+test('wallet connection API validates authentication, roles, networks and requests', () =>
+  harness(async h => {
+    const { req, login } = h;
+
+    // Synthetic addresses for format validation only.
+    // These do not represent verified blockchain identities.
+    const valid = {
+      cardanoAddress: 'addr_test1' + 'q'.repeat(100),
+      cardanoNetworkId: 0,
+      midnightAddress: 'mn_addr_preprod1' + 'q'.repeat(60),
+      midnightConnection: {
+        status: 'connected',
+        networkId: 'preprod'
+      }
+    };
+
+    const endpoint = '/wallet/connect';
+
+    let checks = 0;
+
+    // 1. Authentication
+    await req(endpoint, valid, undefined, 401);
+    checks++;
+
+    // 2-5. Authorized operational roles
+    const examiner = await login('GAD-EXAMINER-01');
+    const supervisor = await login('GAD-SUPERVISOR-01');
+    const officer = await login('GAD-OFFICER-01');
+    const treasurer = await login('GAD-TREASURER-01');
+
+    for (const cookie of [
+      examiner, supervisor, officer, treasurer
+    ]) {
+      const result = await data(
+        req(endpoint, valid, cookie)
+      );
+
+      assert.deepEqual(result, {
+        message: 'Wallet information received',
+        ownershipVerified: false
+      });
+
+      checks++;
+    }
+
+    // 6-7. Restricted roles
+    const admin = await login('GAD-ADMIN-01');
+    const recipient = await login('RECIPIENT-A');
+
+    await req(endpoint, valid, admin, 403);
+    checks++;
+
+    await req(endpoint, valid, recipient, 403);
+    checks++;
+
+    // 8. Reject Cardano mainnet
+    await req(endpoint, {
+      ...valid,
+      cardanoNetworkId: 1
+    }, examiner, 400);
+    checks++;
+
+    // 9. Reject incorrect Midnight network
+    await req(endpoint, {
+      ...valid,
+      midnightConnection: {
+        status: 'connected',
+        networkId: 'mainnet'
+      }
+    }, examiner, 400);
+    checks++;
+
+    // 10. Reject malformed address
+    await req(endpoint, {
+      ...valid,
+      cardanoAddress: 'invalid-address'
+    }, examiner, 400);
+    checks++;
+
+    // 11. Reject missing fields
+    const missing = { ...valid };
+    delete missing.midnightAddress;
+
+    await req(endpoint, missing, examiner, 400);
+    checks++;
+
+    // 12. Reject unexpected fields
+    await req(endpoint, {
+      ...valid,
+      unexpected: true
+    }, examiner, 400);
+    checks++;
+
+    const base =
+      'http://127.0.0.1:' +
+      h.app.server.address().port +
+      '/api/v1';
+
+    // 13. Reject malformed JSON
+    const malformed = await fetch(base + endpoint, {
+      method: 'POST',
+      headers: {
+        Cookie: examiner,
+        'Content-Type': 'application/json'
+      },
+      body: '{"invalid":',
+      signal: AbortSignal.timeout(10000)
+    });
+
+    assert.equal(malformed.status, 400);
+    await malformed.text();
+    checks++;
+
+    // 14. Reject cross-origin mutation
+    const crossOrigin = await fetch(base + endpoint, {
+      method: 'POST',
+      headers: {
+        Cookie: examiner,
+        'Content-Type': 'application/json',
+        Origin: 'https://example.invalid'
+      },
+      body: JSON.stringify(valid),
+      signal: AbortSignal.timeout(10000)
+    });
+
+    assert.equal(crossOrigin.status, 403);
+    await crossOrigin.text();
+    checks++;
+
+    // 15. Reject incorrect HTTP method
+    await req(endpoint, undefined, examiner, 405);
+    checks++;
+
+    assert.equal(checks, 15);
+    console.log('Wallet API checks: 15/15 passed');
+  })
+);
