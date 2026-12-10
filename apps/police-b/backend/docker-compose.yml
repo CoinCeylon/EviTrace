@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: evitrace_police_b_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: police_b_user
+      POSTGRES_PASSWORD: police_b_pass
+      POSTGRES_DB: police_b_db
+    ports: 
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - police_b_pgdata:/var/lib/postgresql/data
+
+volumes:
+  police_b_pgdata:

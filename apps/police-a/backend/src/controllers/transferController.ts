@@ -121,7 +121,7 @@ export async function initiateTransfer(req: Request, res: Response) : Promise<vo
     }
 }
 
-export async function recieveTransfer (req: Request, res: Response): Promise<void>{
+export async function receiveTransfer (req: Request, res: Response): Promise<void>{
     const evidenceId = String(req.params.id);
     const {
         from_institution,
@@ -148,7 +148,7 @@ export async function recieveTransfer (req: Request, res: Response): Promise<voi
 
     if(from_institution === toInstitution) {
         res.status(400).json({
-            error: 'Cannot recieve transactions from the same institution'
+            error: 'Cannot receive transactions from the same institution'
         });
         return;
     }
@@ -255,13 +255,13 @@ export async function recieveTransfer (req: Request, res: Response): Promise<voi
         await client.query('COMMIT');
         
         res.status(200).json({
-            message: 'Custody transfer recieved',
+            message: 'Custody transfer received',
             evidence: evidenceRow,
             event: eventResult.rows[0],
         });
     } catch (err: unknown){
         await client.query('ROLLBACK');
-        const message = err instanceof Error ? err.message : 'Failed to recieve the transfer';
+        const message = err instanceof Error ? err.message : 'Failed to receive the transfer';
         res.status(500).json({
             error: message
         });
