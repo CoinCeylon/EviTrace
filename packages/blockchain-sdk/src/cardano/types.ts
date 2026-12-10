@@ -1,3 +1,6 @@
+import type { UTxO } from "@meshsdk/core";
+
+
 // EviTrace cardano domain types
 export type HexString = string;
 
@@ -157,4 +160,146 @@ export interface CardanoDeploymentConfig {
     networkId: CardanoNetworkId;
     institutions: DeployedInstitution[];
     evidence: ParameterizedContract;
+}
+
+// Cardano transaction funding
+export interface TransactionFunding {
+    treasury: VerificationKeyHash;
+    changeAddress: string;
+    fundingUtxos: UTxO[];
+    collateral: UTxO;
+}
+
+// Supervisor Registry initialization transaction
+export interface InitializeSupervisorRegistryTxInput {
+    institution: DeployedInstitution;
+    funding: TransactionFunding;
+    initialSupervisor: VerificationKeyHash;
+    lockedLovelace: bigint;
+}
+
+export interface InitializeSupervisorRegistryTxResult {
+    unsignedTx: HexString;
+    registryPolicyId: PolicyId;
+    registryAssetName: AssetName;
+    registryAssetUnit: string;
+    registryAddress: string;
+    requiredSigners: VerificationKeyHash[];
+}
+
+// Supervisor Registry update transaction
+export interface UpdateSupervisorTxInput {
+    institution: DeployedInstitution;
+    funding: TransactionFunding;
+    registryUtxo: UTxO;
+    newSupervisor: VerificationKeyHash;
+    lockedLovelace?: bigint;
+}
+
+export interface UpdateSupervisorTxResult {
+    unsignedTx: HexString;
+    registryAssetUnit: string;
+    registryAddress: string;
+    previousSupervisor: VerificationKeyHash;
+    newSupervisor: VerificationKeyHash;
+    previousVersion: bigint;
+    newVersion: bigint;
+    requiredSigners: VerificationKeyHash[];
+}
+
+// Evidence registration transaction
+export interface RegisterEvidenceTxInput {
+    deployment: CardanoDeploymentConfig;
+    institutionId: string;
+    funding: TransactionFunding;
+    registryUtxo: UTxO;
+    seed: OutputReference;
+    officer: VerificationKeyHash;
+    caseLinkCommitment: Commitment;
+    evidenceCommitment: Commitment;
+    eventCommitment: Commitment;
+    lockedLovelace: bigint;
+}
+
+export interface RegisterEvidenceTxResult {
+    unsignedTx: HexString;
+    assetId: EvidenceAssetId;
+    assetUnit: string;
+    evidenceAddress: string;
+    datum: EvidenceDatum;
+    requiredSigners: VerificationKeyHash[];
+}
+
+// ============================================================
+// Common Evidence spending transaction types
+// ============================================================
+
+export interface EvidenceSpendTxInput {
+    deployment: CardanoDeploymentConfig;
+    institutionId: string;
+    funding: TransactionFunding;
+    registryUtxo: UTxO;
+    evidenceUtxo: UTxO;
+    assetId: EvidenceAssetId;
+    lockedLovelace?: bigint;
+}
+
+export interface EvidenceSpendTxResult {
+    unsignedTx: HexString;
+    assetId: EvidenceAssetId;
+    assetUnit: string;
+    evidenceAddress: string;
+    previousDatum: EvidenceDatum;
+    datum: EvidenceDatum;
+    requiredSigners: VerificationKeyHash[];
+}
+
+// Initiate Evidence Transfer transaction
+export interface InitiateEvidenceTransferTxInput
+    extends EvidenceSpendTxInput {
+    officer: VerificationKeyHash;
+    recipientInstitutionId: string;
+    eventCommitment: Commitment;
+}
+
+// Accept Evidence Transfer transaction
+export interface AcceptEvidenceTransferTxInput
+    extends EvidenceSpendTxInput {
+    officer: VerificationKeyHash;
+    eventCommitment: Commitment;
+}
+
+// Assign Examiner transaction
+export interface AssignExaminerTxInput
+    extends EvidenceSpendTxInput {
+    officer: VerificationKeyHash;
+    examiner: VerificationKeyHash;
+    eventCommitment: Commitment;
+}
+
+// Record Examination Report transaction
+export interface RecordReportTxInput
+    extends EvidenceSpendTxInput {
+    examiner: VerificationKeyHash;
+    reportCommitment: Commitment;
+    eventCommitment: Commitment;
+}
+
+// Transaction signing and witness verification
+
+export interface TransactionSignatureStatus {
+    transactionId: HexString;
+    requiredSigners: VerificationKeyHash[];
+    signedBy: VerificationKeyHash[];
+    missingSigners: VerificationKeyHash[];
+    isComplete: boolean;
+}
+
+export interface MergeTransactionWitnessesResult
+    extends TransactionSignatureStatus {
+    transactionCbor: HexString;
+}
+
+export interface CardanoTransactionSubmitter {
+    submitTx(transactionCbor: string): Promise<string>;
 }
