@@ -1,0 +1,295 @@
+import { createWorkflowCoordinator } from "./workflow-coordinator.mjs";
+import { createRegistryWorkflow } from "./registry-workflow.mjs";
+import { createExaminationWorkflow } from "./examination-workflow.mjs";
+import { createReceiptWorkflow } from "./receipt-workflow.mjs";
+import {
+    lstatSync,
+    readFileSync,
+    openSync,
+    closeSync
+} from "node:fs";
+
+import path from "node:path";
+import { homedir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
+
+import {
+    InstitutionKind,
+    createCardanoDeploymentConfig
+} from "@evitrace/blockchain-sdk";
+
+import {
+    createStagingRuntime
+} from "./staging-runtime.mjs";
+
+import {
+    createSqliteTransactions
+} from "./transactions.mjs";
+
+import {
+    createSqliteReservations
+} from "./reservations.mjs";
+
+export const DEFAULT_STAGING_DIR = path.join(
+    homedir(),
+    ".local/share/evitrace/gad-cardano-staging"
+);
+
+function requireThat(condition, message) {
+    if (!condition) throw new Error(message);
+}
+
+function checkPrivatePath(file, directory = false) {
+    const info = lstatSync(file);
+
+    requireThat(
+        directory
+            ? info.isDirectory()
+            : info.isFile(),
+        "Invalid staging path"
+    );
+
+    requireThat(
+        (info.mode & 0o077) === 0,
+        "Staging files and directory must be private"
+    );
+
+    requireThat(
+        info.uid === process.getuid(),
+        "Incorrect staging file owner"
+    );
+}
+
+function readPrivateJson(file) {
+    checkPrivatePath(file);
+
+    return JSON.parse(
+        readFileSync(file, "utf8")
+    );
+}
+
+function normalize(value) {
+    return JSON.parse(JSON.stringify(
+        value,
+        (_, item) =>
+            typeof item === "bigint"
+                ? item.toString()
+                : item
+    ));
+}
+
+function validateDeployment(deployment) {
+    requireThat(
+        deployment?.network === "preprod" &&
+        deployment.networkId === 0 &&
+        Array.isArray(deployment.institutions),
+        "Preprod deployment required"
+    );
+
+    const kinds = new Map([
+        ["police-a", InstitutionKind.Police],
+        ["police-b", InstitutionKind.Police],
+        ["gad", InstitutionKind.GovernmentAnalyst]
+    ]);
+
+    const ids = deployment.institutions.map(
+        item => item.id
+    );
+
+    requireThat(
+        ids.length === 3 &&
+        new Set(ids).size === 3 &&
+        ids.every(id => kinds.has(id)),
+        "Incorrect deployment institutions"
+    );
+
+    const rebuilt = createCardanoDeploymentConfig({
+        network: "preprod",
+
+        institutions: deployment.institutions.map(
+            item => ({
+                id: item.id,
+                kind: kinds.get(item.id),
+                administrator: item.administrator,
+                treasury: item.institution.treasury,
+                seed: item.seed
+            })
+        )
+    });
+
+    requireThat(
+        isDeepStrictEqual(
+            normalize(rebuilt),
+            normalize(deployment)
+        ),
+        "Deployment configuration mismatch"
+    );
+
+    return rebuilt;
+}
+
+export function openPersistentStaging({
+    directory = DEFAULT_STAGING_DIR,
+    allowedOrigin = "http://127.0.0.1:5180",
+    clock = Date.now
+} = {}) {
+    const dir = path.resolve(directory);
+
+    checkPrivatePath(dir, true);
+
+    const deployment = validateDeployment(
+        readPrivateJson(
+            path.join(dir, "deployment.json")
+        )
+    );
+
+    const bindings = readPrivateJson(
+        path.join(dir, "wallet-bindings.json")
+    );
+
+    requireThat(
+        Array.isArray(bindings),
+        "Wallet binding array required"
+    );
+
+    const databasePath = path.join(
+        dir,
+        "cardano-staging.sqlite"
+    );
+
+    // Create a private file without overwriting
+    // any existing database.
+
+    try {
+        const fd = openSync(
+            databasePath,
+            "wx",
+            0o600
+        );
+
+        closeSync(fd);
+    } catch (error) {
+        if (error.code !== "EEXIST") {
+            throw error;
+        }
+    }
+
+    checkPrivatePath(databasePath);
+
+    const db = new DatabaseSync(databasePath);
+
+    try {
+        db.exec(`
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = FULL;
+            PRAGMA busy_timeout = 5000;
+            PRAGMA foreign_keys = ON;
+        `);
+
+        const runtime = createStagingRuntime({
+            db,
+            deployment,
+            bindings,
+            allowedOrigin,
+            clock
+        });
+
+        const transactions =
+            createSqliteTransactions(db);
+
+        const reservations =
+            createSqliteReservations(db);
+
+        function provisionAccount({
+            userId,
+            password
+        }) {
+            const binding = bindings.find(
+                item => item.userId === userId
+            );
+
+            requireThat(
+                binding,
+                "Approved wallet binding required"
+            );
+
+            // The role comes from trusted configuration,
+            // not the person requesting account creation.
+
+            runtime.authService.provision({
+                userId,
+                role: binding.role,
+                password
+            });
+        }
+
+        const receipts = createReceiptWorkflow({
+            db,
+            deployment
+        });
+
+        const examinations = createExaminationWorkflow({
+            db,
+            deployment,
+            receipts
+        });
+
+        const registryWorkflow = createRegistryWorkflow({
+            db,
+            deployment,
+
+            checkSupervisor(paymentKeyHash) {
+                const binding = bindings.find(
+                    item =>
+                        item.role === "supervisor" &&
+                        item.paymentKeyHash === paymentKeyHash
+                );
+
+                if (!binding) return false;
+
+                const account = db.prepare(`
+                    SELECT role, active
+                    FROM gad_cardano_accounts
+                    WHERE user_id = ?
+                `).get(binding.userId);
+
+                return (
+                    account?.role === "supervisor" &&
+                    account.active === 1
+                );
+            }
+        });
+
+        const workflows = createWorkflowCoordinator({
+            store: transactions,
+            receipts,
+            examinations,
+            registryWorkflow
+        });
+
+        let closed = false;
+
+        return Object.freeze({
+            runtime,
+            transactions,
+            reservations,
+            receipts,
+            examinations,
+            registryWorkflow,
+            workflows,
+            provisionAccount,
+
+            close() {
+                if (!closed) {
+                    db.close();
+                    closed = true;
+                }
+            }
+        });
+
+    } catch (error) {
+        db.close();
+        throw error;
+    }
+}

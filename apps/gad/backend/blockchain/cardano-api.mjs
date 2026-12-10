@@ -1,0 +1,424 @@
+import http from "node:http";
+
+export function createCardanoApi({
+    walletAuthorization,
+    authenticate,
+    allowedOrigin,
+    authService,
+    operationApi
+} = {}) {
+    if (
+        typeof walletAuthorization?.issue !== "function" ||
+        typeof walletAuthorization?.verify !== "function" ||
+        typeof authenticate !== "function" ||
+        typeof allowedOrigin !== "string"
+    ) {
+        throw new Error(
+            "Trusted Cardano runtime configuration required"
+        );
+    }
+
+    const origin = new URL(allowedOrigin);
+
+    if (
+        !["http:", "https:"].includes(origin.protocol) ||
+        origin.origin !== allowedOrigin
+    ) {
+        throw new Error("Invalid application origin");
+    }
+
+    if (authService && (
+        typeof authService.login !== "function" ||
+        typeof authService.logout !== "function" ||
+        authService.cookieName !== "gad_cardano_session"
+    )) {
+        throw new Error(
+            "Invalid staging authentication service"
+        );
+    }
+
+    const loginPath = "/api/v1/auth/login";
+    const mePath = "/api/v1/auth/me";
+    const logoutPath = "/api/v1/auth/logout";
+
+    const secureCookie =
+        origin.protocol === "https:"
+            ? "; Secure"
+            : "";
+
+    function sessionCookie(token, maxAge) {
+        return authService.cookieName + "=" +
+            token +
+            "; HttpOnly; SameSite=Strict; Path=/" +
+            "; Max-Age=" + maxAge +
+            secureCookie;
+    }
+
+    function json(res, status, data) {
+        res.writeHead(status, {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff"
+        });
+
+        res.end(JSON.stringify(data));
+    }
+
+    function fail(status, message) {
+        const error = new Error(message);
+        error.status = status;
+        throw error;
+    }
+
+    function exactKeys(value, expected) {
+        return (
+            value !== null &&
+            typeof value === "object" &&
+            !Array.isArray(value) &&
+            JSON.stringify(Object.keys(value).sort()) ===
+                JSON.stringify([...expected].sort())
+        );
+    }
+
+    async function readJson(req) {
+        if (
+            !/^application\/json(?:;|$)/i.test(
+                req.headers["content-type"] || ""
+            )
+        ) {
+            fail(415, "JSON required");
+        }
+
+        const chunks = [];
+        let size = 0;
+
+        for await (const chunk of req) {
+            size += chunk.length;
+
+            if (size > 81920) {
+                fail(413, "Request too large");
+            }
+
+            chunks.push(chunk);
+        }
+
+        try {
+            return JSON.parse(
+                Buffer.concat(chunks).toString("utf8")
+            );
+        } catch {
+            fail(400, "Invalid JSON");
+        }
+    }
+
+    const challengePath =
+        "/api/v1/cardano/wallet/challenge";
+
+    const verifyPath =
+        "/api/v1/cardano/wallet/verify";
+
+    const server = http.createServer(async (req, res) => {
+        try {
+            const pathname = new URL(
+                req.url,
+                "http://localhost"
+            ).pathname;
+
+            if (
+                pathname === "/api/v1/health" &&
+                req.method === "GET"
+            ) {
+                return json(res, 200, {
+                    status: "ok",
+                    mode: "cardano-staging",
+                    cardano: "not-connected",
+                    operational: false,
+                    simulation: false
+                });
+            }
+
+            if (
+                authService &&
+                req.method === "POST" &&
+                req.headers.origin !== allowedOrigin
+            ) {
+                fail(403, "Cross-origin request denied");
+            }
+
+            if (
+                req.headers["sec-fetch-site"] === "cross-site"
+            ) {
+                fail(403, "Cross-origin request denied");
+            }
+
+            if (
+                authService &&
+                pathname === loginPath
+            ) {
+                if (req.method !== "POST") {
+                    fail(405, "Method not allowed");
+                }
+
+                const body = await readJson(req);
+
+                if (!exactKeys(body, ["user", "password"])) {
+                    fail(400, "Invalid login request");
+                }
+
+                const result = authService.login({
+                    userId: body.user,
+                    password: body.password,
+                    ip: req.socket.remoteAddress
+                });
+
+                res.setHeader(
+                    "Set-Cookie",
+                    sessionCookie(
+                        result.token,
+                        Math.floor(
+                            authService.sessionTtlMs / 1000
+                        )
+                    )
+                );
+
+                return json(res, 200, {
+                    user: result.session.userId,
+                    role: result.session.role,
+                    exp: result.session.expiresAt
+                });
+            }
+
+            if (
+                authService &&
+                [mePath, logoutPath].includes(pathname)
+            ) {
+                const expectedMethod =
+                    pathname === mePath
+                        ? "GET"
+                        : "POST";
+
+                if (req.method !== expectedMethod) {
+                    fail(405, "Method not allowed");
+                }
+
+                const session =
+                    await authenticate(req);
+
+                if (
+                    typeof session?.userId !== "string" ||
+                    typeof session?.sessionId !== "string"
+                ) {
+                    fail(401, "Sign in again");
+                }
+
+                if (pathname === logoutPath) {
+                    const body = await readJson(req);
+
+                    if (!exactKeys(body, [])) {
+                        fail(400, "Unexpected logout fields");
+                    }
+
+                    authService.logout(
+                        session.sessionId
+                    );
+
+                    res.setHeader(
+                        "Set-Cookie",
+                        sessionCookie("", 0)
+                    );
+
+                    return json(res, 200, {
+                        ok: true
+                    });
+                }
+
+                return json(res, 200, {
+                    user: session.userId,
+                    role: session.role,
+                    exp: session.expiresAt
+                });
+            }
+
+            const operationMatch = pathname.match(
+                /^\/api\/v1\/cardano\/operations\/([A-Za-z0-9_-]{1,128})(\/witness)?$/
+            );
+
+            if (operationApi && operationMatch) {
+                const operationId = operationMatch[1];
+                const isWitness = !!operationMatch[2];
+
+                if (
+                    req.method !==
+                    (isWitness ? "POST" : "GET")
+                ) {
+                    fail(405, "Method not allowed");
+                }
+
+                if (
+                    isWitness &&
+                    req.headers.origin !== allowedOrigin
+                ) {
+                    fail(403, "Cross-origin request denied");
+                }
+
+                if (
+                    req.headers.origin &&
+                    req.headers.origin !== allowedOrigin
+                ) {
+                    fail(403, "Cross-origin request denied");
+                }
+
+                const session = await authenticate(req);
+
+                if (
+                    typeof session?.userId !== "string" ||
+                    typeof session?.sessionId !== "string"
+                ) {
+                    fail(401, "Sign in again");
+                }
+
+                if (isWitness) {
+                    const input = await readJson(req);
+
+                    if (!exactKeys(input, ["witnessCbor"])) {
+                        fail(400, "Unexpected witness fields");
+                    }
+
+                    return json(
+                        res,
+                        200,
+                        await operationApi.addWitness(
+                            session,
+                            operationId,
+                            input
+                        )
+                    );
+                }
+
+                return json(
+                    res,
+                    200,
+                    await operationApi.getOperation(
+                        session,
+                        operationId
+                    )
+                );
+            }
+
+            // Explicit allowlist.
+            // No existing demo route can execute here.
+
+            if (
+                ![challengePath, verifyPath]
+                    .includes(pathname)
+            ) {
+                fail(404, "Route unavailable");
+            }
+
+            if (req.method !== "POST") {
+                fail(405, "Method not allowed");
+            }
+
+            if (
+                (
+                    req.headers.origin &&
+                    req.headers.origin !== allowedOrigin
+                ) ||
+                req.headers["sec-fetch-site"] === "cross-site"
+            ) {
+                fail(403, "Cross-origin request denied");
+            }
+
+            const session = await authenticate(req);
+
+            if (
+                typeof session?.userId !== "string" ||
+                typeof session?.sessionId !== "string"
+            ) {
+                fail(401, "Sign in again");
+            }
+
+            const body = await readJson(req);
+
+            if (pathname === challengePath) {
+                if (!exactKeys(body, [])) {
+                    fail(400, "Unexpected challenge fields");
+                }
+
+                let challenge;
+
+                try {
+                    challenge =
+                        await walletAuthorization.issue(
+                            session
+                        );
+                } catch {
+                    fail(403, "Wallet authorization unavailable");
+                }
+
+                return json(res, 200, challenge);
+            }
+
+            if (
+                !exactKeys(body, ["challengeId", "proof"]) ||
+                typeof body.challengeId !== "string" ||
+                !/^[a-f0-9]{64}$/.test(body.challengeId) ||
+                !exactKeys(body.proof, ["key", "signature"])
+            ) {
+                fail(400, "Invalid wallet proof request");
+            }
+
+            let grant;
+
+            try {
+                grant = await walletAuthorization.verify(
+                    session,
+                    body
+                );
+            } catch {
+                fail(403, "Wallet ownership verification failed");
+            }
+
+            // Never return internal session tokens.
+
+            return json(res, 200, {
+                verified: true,
+                userId: grant.userId,
+                role: grant.role,
+                address: grant.address,
+                paymentKeyHash: grant.paymentKeyHash,
+                verifiedAt: grant.verifiedAt,
+                expiresAt: grant.expiresAt
+            });
+
+        } catch (error) {
+            const status =
+                Number.isInteger(error.status)
+                    ? error.status
+                    : 500;
+
+            if (!res.headersSent) {
+                return json(res, status, {
+                    error: status === 500
+                        ? "Internal server error"
+                        : error.message
+                });
+            }
+
+            res.end();
+        }
+    });
+
+    return {
+        server,
+        mode: "cardano-staging",
+
+        async close() {
+            if (server.listening) {
+                await new Promise(resolve =>
+                    server.close(resolve)
+                );
+            }
+        }
+    };
+}
