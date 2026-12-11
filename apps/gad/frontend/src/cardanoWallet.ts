@@ -276,3 +276,253 @@ export async function verifyRegisteredWallet(
 
     return grant
 }
+
+export type TransactionReview = {
+    transactionId: string
+    feeLovelace: string
+    validity: {
+        validFromSlot: string | null
+        validUntilSlot: string | null
+    }
+    transactionBody: Record<string, unknown>
+    previousState: unknown
+    expectedState: unknown
+}
+
+export type CardanoOperation = {
+    operationId: string
+    operationType: string
+    subjectId: string
+    status: string
+    transactionId: string
+    signatureCount: number
+    requiredSignatureCount: number
+    nextSigner: string | null
+    canSign: boolean
+    approvals: {
+        role: string
+        signed: boolean
+    }[]
+    unsignedTx?: string
+    review?: TransactionReview
+}
+
+export type SigningAccount = {
+    user: string
+    role: string
+    exp: number
+}
+
+export type WitnessResult = {
+    operationId: string
+    status: string
+    signatureCount: number
+}
+
+type OperationApi = <T>(
+    path: string,
+    body?: unknown
+) => Promise<T>
+
+function operationPath(operationId: string): string {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(operationId)) {
+        throw new Error('Invalid operation ID')
+    }
+
+    return '/cardano/operations/' + operationId
+}
+
+export async function readCardanoOperation(
+    api: OperationApi,
+    operationId: string
+): Promise<CardanoOperation> {
+    const result = await api<CardanoOperation>(
+        operationPath(operationId)
+    )
+
+    if (result.operationId !== operationId) {
+        throw new Error('Operation identity mismatch')
+    }
+
+    return result
+}
+
+function requireSignable(
+    operation: CardanoOperation,
+    account: SigningAccount
+): string {
+    if (
+        operation.canSign !== true ||
+        operation.status !== 'AWAITING_SIGNATURES' ||
+        operation.nextSigner !== account.role
+    ) {
+        throw new Error(
+            'Operation is not awaiting your signature'
+        )
+    }
+
+    if (
+        !/^[a-f0-9]{64}$/.test(operation.transactionId) ||
+        typeof operation.unsignedTx !== 'string' ||
+        !/^(?:[a-f0-9]{2})+$/i.test(operation.unsignedTx)
+    ) {
+        throw new Error('Invalid transaction payload')
+    }
+
+    if (
+        !Number.isInteger(operation.signatureCount) ||
+        operation.signatureCount < 0 ||
+        ![2, 3].includes(operation.requiredSignatureCount) ||
+        operation.signatureCount >=
+            operation.requiredSignatureCount
+    ) {
+        throw new Error('Invalid signature state')
+    }
+
+    return operation.unsignedTx
+}
+
+function assertUnchangedOperation(
+    reviewed: CardanoOperation,
+    current: CardanoOperation,
+    account: SigningAccount
+): void {
+    requireSignable(current, account)
+
+    if (
+        current.operationId !== reviewed.operationId ||
+        current.operationType !== reviewed.operationType ||
+        current.subjectId !== reviewed.subjectId ||
+        current.transactionId !== reviewed.transactionId ||
+        current.unsignedTx !== reviewed.unsignedTx ||
+        JSON.stringify(current.review) !== JSON.stringify(reviewed.review) ||
+        current.signatureCount !== reviewed.signatureCount ||
+        current.requiredSignatureCount !==
+            reviewed.requiredSignatureCount
+    ) {
+        throw new Error(
+            'Operation changed. Review it again before signing.'
+        )
+    }
+}
+
+export async function signReviewedOperation(
+    api: OperationApi,
+    reviewedOperation: CardanoOperation,
+    account: SigningAccount,
+    provider?: CardanoProvider
+): Promise<WitnessResult> {
+    // Preserve exactly what the user reviewed.
+    const reviewed = structuredClone(reviewedOperation)
+
+    const unsignedTx = requireSignable(reviewed, account)
+    if (!reviewed.review || reviewed.review.transactionId !== reviewed.transactionId) {
+        throw new Error('Valid reviewed transaction details required')
+    }
+
+    if (account.exp <= Date.now()) {
+        throw new Error('Account session expired')
+    }
+
+    const wallet = await connectTestnetWallet(provider)
+
+    // Fresh proof from the same enabled wallet.
+    const grant = await verifyRegisteredWallet(
+        api,
+        { enable: async () => wallet }
+    )
+
+    if (
+        grant.userId !== account.user ||
+        grant.role !== account.role
+    ) {
+        throw new Error('Authenticated identity mismatch')
+    }
+
+    async function checkActiveIdentity() {
+        if (
+            grant.expiresAt <= Date.now() ||
+            account.exp <= Date.now()
+        ) {
+            throw new Error('Wallet authorization expired')
+        }
+
+        if (
+            await wallet.getNetworkId() !== 0 ||
+            readPaymentKey(
+                await wallet.getChangeAddress()
+            ) !== grant.paymentKeyHash
+        ) {
+            throw new Error(
+                'Active wallet changed during authorization'
+            )
+        }
+    }
+
+    const current = await readCardanoOperation(
+        api,
+        reviewed.operationId
+    )
+
+    assertUnchangedOperation(
+        reviewed,
+        current,
+        account
+    )
+
+    await checkActiveIdentity()
+
+    // Request a partial witness, not a full signed
+    // transaction and not blockchain submission.
+    const witnessCbor = await wallet.signTx(
+        unsignedTx,
+        true
+    )
+
+    if (
+        typeof witnessCbor !== 'string' ||
+        witnessCbor.length > 65536 ||
+        !/^(?:[a-f0-9]{2})+$/i.test(witnessCbor)
+    ) {
+        throw new Error('Invalid partial witness encoding')
+    }
+
+    await checkActiveIdentity()
+
+    const latest = await readCardanoOperation(
+        api,
+        reviewed.operationId
+    )
+
+    assertUnchangedOperation(
+        reviewed,
+        latest,
+        account
+    )
+
+    await checkActiveIdentity()
+
+    const result = await api<WitnessResult>(
+        operationPath(reviewed.operationId) + '/witness',
+        { witnessCbor }
+    )
+
+    const expectedCount = reviewed.signatureCount + 1
+
+    const expectedStatus =
+        expectedCount === reviewed.requiredSignatureCount
+            ? 'READY_FOR_SUBMISSION'
+            : 'AWAITING_SIGNATURES'
+
+    if (
+        result.operationId !== reviewed.operationId ||
+        result.signatureCount !== expectedCount ||
+        result.status !== expectedStatus
+    ) {
+        throw new Error(
+            'Unexpected response. Refresh operation before retrying.'
+        )
+    }
+
+    return result
+}

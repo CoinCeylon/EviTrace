@@ -1,3 +1,4 @@
+import { CardanoOperationReview } from './CardanoOperationReview'
 import {
     useEffect,
     useRef,
@@ -73,6 +74,7 @@ export function CardanoSession() {
 
     const [ready, setReady] = useState(false)
     const [available, setAvailable] = useState(false)
+    const [capabilities, setCapabilities] = useState({ queue: false, signing: false })
 
     const [busy, setBusy] = useState(false)
     const [message, setMessage] = useState('')
@@ -127,6 +129,17 @@ export function CardanoSession() {
 
         return () => { active = false }
     }, [])
+
+    useEffect(() => {
+        setCapabilities({ queue: false, signing: false })
+        if (!user) return
+        let active = true
+        void stagingApi<{ operationQueue: boolean; frontendSigning: boolean }>('/cardano/capabilities')
+            .then(result => {
+                if (active) setCapabilities({ queue: result.operationQueue === true, signing: result.frontendSigning === true })
+            }).catch(() => { /* Fail closed if the server cannot advertise capabilities. */ })
+        return () => { active = false }
+    }, [user])
 
     useEffect(() => {
         if (!user) return
@@ -310,6 +323,15 @@ export function CardanoSession() {
                 ) : (
                     <>
                         <h2>{labels[user.role]}</h2>
+                        <p className="muted">{{
+                            officer: 'Evidence receipt, inspection and examiner assignment',
+                            examiner: 'Assigned evidence, examination and report preparation',
+                            supervisor: 'Assignment and report review; operational approvals',
+                            admin: 'Institutional account and Supervisor Registry management',
+                            treasurer: 'Treasury funding and final transaction authorization',
+                            recipient: 'Authorized report access'
+                        }[user.role]}</p>
+                        <p className="practice-note">Evidence inbox, report editing, Registry actions and live submission are not connected to this workspace yet.</p>
                         <p className="mono">{user.user}</p>
 
                         <p>
@@ -372,11 +394,22 @@ export function CardanoSession() {
 
                         <hr />
 
+                        {grant && (
+                            <CardanoOperationReview
+                                key={grant.verifiedAt}
+                                api={stagingApi}
+                                account={user}
+                                queueEnabled={capabilities.queue}
+                                signingEnabled={capabilities.signing}
+                                disabled={busy}
+                            />
+                        )}
+
                         <h3>Workspace capabilities</h3>
 
                         <p>
                             Cardano operations:
-                            {' '}Not yet enabled
+                            {' '}{capabilities.signing ? 'Signing available when authorized' : 'Signing disabled'}
                         </p>
 
                         <p>

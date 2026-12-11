@@ -1,3 +1,4 @@
+import { createTransactionReview } from "./transaction-review.mjs";
 import {
     createTransactionAuthorization
 } from "./transaction-authorization.mjs";
@@ -46,7 +47,9 @@ export function createOperationApi({
     walletAuthorization,
     readRegistry,
     checkOperationAccess,
-    checkSigningAllowed
+    checkSigningAllowed,
+    listOperationIds,
+    frontendSigningEnabled = false
 } = {}) {
     if (
         typeof store?.get !== "function" ||
@@ -158,7 +161,7 @@ export function createOperationApi({
             }
         });
 
-    async function getOperation(session, operationId) {
+    async function getOperation(session, operationId, includePayload = true) {
         const {
             grant,
             record,
@@ -198,6 +201,10 @@ export function createOperationApi({
                 }) === true;
         }
 
+        const review = canSign && includePayload
+            ? await createTransactionReview(record)
+            : undefined;
+
         const latest = await verifiedGrant(session);
 
         if (
@@ -230,8 +237,8 @@ export function createOperationApi({
             // Only the next eligible signer receives
             // the unsigned transaction.
 
-            ...(canSign
-                ? { unsignedTx: record.unsignedTx }
+            ...(canSign && includePayload
+                ? { unsignedTx: record.unsignedTx, review }
                 : {})
         };
     }
@@ -299,8 +306,32 @@ export function createOperationApi({
         };
     }
 
+    async function listOperations(session) {
+        const grant = await verifiedGrant(session);
+        const ids = await listOperationIds({ session, grant });
+        if (!Array.isArray(ids) || ids.length > 100 ||
+            ids.some(id => typeof id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(id))) {
+            fail(500, "Invalid operation index");
+        }
+        const operations = [];
+        for (const id of new Set(ids)) {
+            try {
+                operations.push(await getOperation(session, id, false));
+            } catch (error) {
+                if (error.status !== 404) throw error;
+            }
+        }
+        const latest = await verifiedGrant(session);
+        if (latest.role !== grant.role || latest.paymentKeyHash !== grant.paymentKeyHash) {
+            fail(403, "Wallet authorization changed");
+        }
+        return { operations, candidateLimit: 100 };
+    }
+
     return Object.freeze({
         getOperation,
-        addWitness
+        addWitness,
+        frontendSigningEnabled: frontendSigningEnabled === true,
+        ...(typeof listOperationIds === "function" ? { listOperations } : {})
     });
 }

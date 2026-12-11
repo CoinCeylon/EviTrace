@@ -552,7 +552,7 @@ async function operationHttpFixture(t) {
     const operationApi = createOperationApi({
         store: f.store,
         walletAuthorization,
-
+        listOperationIds: async () => ["OP-001", "MISSING"],
         readRegistry: async () => f.registry,
 
         checkOperationAccess:
@@ -629,6 +629,11 @@ async function operationHttpFixture(t) {
         ...f,
         request,
         approve,
+        queue(role, options = {}) {
+            return fetch(base + "/api/v1/cardano/operations", {
+                ...options, headers: { Origin: origin, Cookie: "test=" + role, ...options.headers }
+            });
+        },
 
         denyAccess() {
             applicationAccess = false;
@@ -830,4 +835,90 @@ test("live transaction submission endpoint remains disabled", async t => {
     );
 
     assert.equal(response.status, 404);
+});
+
+test("Next eligible signer receives decoded transaction review", async t => {
+    const f = await operationHttpFixture(t);
+
+    const response = await f.request("officer");
+
+    assert.equal(response.status, 200);
+
+    const result = await response.json();
+
+    assert.equal(result.canSign, true);
+
+    assert.equal(
+        result.review.transactionId,
+        result.transactionId
+    );
+
+    assert.match(
+        result.review.feeLovelace,
+        /^[0-9]+$/
+    );
+
+    assert.ok(
+        Array.isArray(
+            result.review.transactionBody.inputs
+        )
+    );
+
+    assert.ok(
+        Array.isArray(
+            result.review.transactionBody.outputs
+        )
+    );
+});
+
+test("Non-eligible signer cannot retrieve transaction review", async t => {
+    const f = await operationHttpFixture(t);
+
+    const response = await f.request("supervisor");
+
+    assert.equal(response.status, 200);
+
+    const result = await response.json();
+
+    assert.equal(result.canSign, false);
+
+    assert.equal(
+        Object.hasOwn(result, "review"),
+        false
+    );
+
+    assert.equal(
+        Object.hasOwn(result, "unsignedTx"),
+        false
+    );
+});
+
+test("Queue returns only authorized metadata without signing payload", async t => {
+    const f = await operationHttpFixture(t);
+    const response = await f.queue("officer");
+    assert.equal(response.status, 200);
+    const { operations } = await response.json();
+    assert.equal(operations.length, 1);
+    assert.equal(operations[0].operationId, "OP-001");
+    assert.equal(Object.hasOwn(operations[0], "unsignedTx"), false);
+    assert.equal(Object.hasOwn(operations[0], "review"), false);
+});
+test("Queue hides operations from unrelated or premature signers", async t => {
+    const f = await operationHttpFixture(t);
+    for (const role of ["examiner", "treasurer"]) {
+        const response = await f.queue(role);
+        assert.equal(response.status, 200);
+        assert.deepEqual((await response.json()).operations, []);
+    }
+});
+test("Queue enforces authentication and application policy", async t => {
+    const f = await operationHttpFixture(t);
+    assert.equal((await f.queue("unknown")).status, 401);
+    f.denyAccess();
+    assert.deepEqual((await (await f.queue("officer")).json()).operations, []);
+});
+test("Queue rejects write requests and foreign origins", async t => {
+    const f = await operationHttpFixture(t);
+    assert.equal((await f.queue("officer", {method: "POST"})).status, 405);
+    assert.equal((await f.queue("officer", {headers: {Origin: "http://example.invalid"}})).status, 403);
 });

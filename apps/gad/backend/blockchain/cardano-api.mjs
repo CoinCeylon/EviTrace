@@ -240,6 +240,18 @@ export function createCardanoApi({
                 });
             }
 
+            if (pathname === "/api/v1/cardano/capabilities") {
+                if (req.method !== "GET") fail(405, "Method not allowed");
+                if (req.headers.origin && req.headers.origin !== allowedOrigin) fail(403, "Cross-origin request denied");
+                const session = await authenticate(req);
+                if (typeof session?.userId !== "string" || typeof session?.sessionId !== "string") fail(401, "Sign in again");
+                return json(res, 200, {
+                    operationQueue: typeof operationApi?.listOperations === "function",
+                    frontendSigning: operationApi?.frontendSigningEnabled === true,
+                    registryActions: !!registryActions
+                });
+            }
+
             const registryCreate =
                 pathname === "/api/v1/cardano/registry/requests";
 
@@ -344,6 +356,18 @@ export function createCardanoApi({
                 }
 
                 return json(res, 200, result);
+            }
+
+            if (pathname === "/api/v1/cardano/operations" &&
+                typeof operationApi?.listOperations === "function") {
+                if (req.method !== "GET") fail(405, "Method not allowed");
+                if (req.headers.origin && req.headers.origin !== allowedOrigin) {
+                    fail(403, "Cross-origin request denied");
+                }
+                const session = await authenticate(req);
+                if (typeof session?.userId !== "string" ||
+                    typeof session?.sessionId !== "string") fail(401, "Sign in again");
+                return json(res, 200, await operationApi.listOperations(session));
             }
 
             const operationMatch = pathname.match(

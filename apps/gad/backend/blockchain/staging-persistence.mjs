@@ -1,3 +1,5 @@
+import { createOperationApi } from "./operation-api.mjs";
+import { createOperationIndex } from "./operation-index.mjs";
 import { createFundedPreparation, createRegistryActions } from "./funded-preparation.mjs";
 import { createOperationContext } from "./operation-context.mjs";
 import { createOperationRequests } from "./operation-requests.mjs";
@@ -378,8 +380,21 @@ export function openPersistentStaging({
 
         let closed = false;
 
+        // Genuine persisted records only; signing stays disabled until live policies are wired.
+        const operationApi = createOperationApi({
+            store: transactions,
+            walletAuthorization: runtime.walletAuthorization,
+            listOperationIds: createOperationIndex(db),
+            readRegistry: async () => { throw new Error("Live Registry provider not configured"); },
+            checkOperationAccess: ({record, action}) => action === "read" && (
+                workflows.checkApplicationOperation(record) === true ||
+                workflows.checkApplicationApplied(record) === true
+            ),
+            checkSigningAllowed: () => false,
+            frontendSigningEnabled: false
+        });
         return Object.freeze({
-            runtime,
+            runtime: Object.freeze({ ...runtime, operationApi }),
             transactions,
             reservations,
             receipts,
