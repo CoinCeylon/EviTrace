@@ -118,6 +118,21 @@ test('Assembled staging: five real cryptographic identities, HTTP workspaces, pr
     // No live submission or release route may be active in offline staging.
     await request('/api/v1/cardano/operations/'+draft.operationId+'/submit',{cookie:sessions.treasurer,body:{},status:404});
     await request(privateRoute(a.transferId)+'/issue',{cookie:sessions.officer,body:{},status:404});
+    // A cross-port browser request is same-site but not same-origin.
+    const foreign=await fetch(origin+'/api/v1/auth/me',{headers:{Cookie:sessions.officer,'Sec-Fetch-Site':'same-site'}});
+    assert.equal(foreign.status,403);
+    const foreignOrigin=await fetch(origin+'/api/v1/auth/me',{headers:{Cookie:sessions.officer,Origin:'http://127.0.0.1:5181'}});
+    assert.equal(foreignOrigin.status,403);
+    // Login failure keeps the old valid session; successful replacement revokes it.
+    await request('/api/v1/auth/login',{cookie:sessions.officer,body:{user:officer.binding.userId,password:'wrong-test-password'},status:401});
+    await request('/api/v1/cardano/workspace',{cookie:sessions.officer});
+    const oldCookie=sessions.officer;
+    const replacement=await request('/api/v1/auth/login',{cookie:oldCookie,body:{user:officer.binding.userId,password:officer.password}});
+    assert.notEqual(replacement.cookie,oldCookie);
+    await request('/api/v1/auth/me',{cookie:oldCookie,status:401});
+    await request('/api/v1/cardano/workspace',{cookie:replacement.cookie,status:403});
+    sessions.officer=replacement.cookie;
+    console.log('Cross-origin isolation and replacement-session revocation passed');
     for(const sessionCookie of Object.values(sessions)){
         await request('/api/v1/auth/logout',{cookie:sessionCookie,body:{}});
         await request('/api/v1/auth/me',{cookie:sessionCookie,status:401});

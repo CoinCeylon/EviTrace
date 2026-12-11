@@ -150,8 +150,10 @@ export function createCardanoApi({
                 fail(403, "Cross-origin request denied");
             }
 
+            // Ports are distinct origins even when the browser calls them same-site.
             if (
-                req.headers["sec-fetch-site"] === "cross-site"
+                (req.headers.origin && req.headers.origin !== allowedOrigin) ||
+                ["cross-site", "same-site"].includes(req.headers["sec-fetch-site"])
             ) {
                 fail(403, "Cross-origin request denied");
             }
@@ -170,11 +172,18 @@ export function createCardanoApi({
                     fail(400, "Invalid login request");
                 }
 
+                // A successful replacement login must invalidate the prior cookie session.
+                const previous = await authenticate(req);
                 const result = authService.login({
                     userId: body.user,
                     password: body.password,
                     ip: req.socket.remoteAddress
                 });
+
+                if (previous?.sessionId) {
+                    walletAuthorization.revoke?.(previous);
+                    authService.logout(previous.sessionId);
+                }
 
                 res.setHeader(
                     "Set-Cookie",

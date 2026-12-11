@@ -15,6 +15,7 @@ export async function checkReviewLimits(record, { maxFeeLovelace, treasuryAddres
         !expected.address.startsWith("addr_test1")) throw new Error("Expected contract destination required");
     const review = await createTransactionReview(record);
     const body = review.transactionBody;
+    checkUnrelatedActions(body, record.operationType);
     if (amount(review.feeLovelace) > limit) throw new Error("Fee exceeds approved limit");
     if (!Array.isArray(body.outputs) || body.outputs.length === 0)
         throw new Error("Transaction outputs required");
@@ -31,4 +32,25 @@ export async function checkReviewLimits(record, { maxFeeLovelace, treasuryAddres
     if (body.collateralReturn && body.collateralReturn.address !== treasuryAddress)
         throw new Error("Unexpected collateral return destination");
     return review;
+}
+
+// Conservative structural checks. Not a substitute for exact asset/datum, mint,
+// collateral, value-conservation and ledger-policy validation before activation.
+export function checkUnrelatedActions(body, operationType) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid transaction body');
+    function populated(value) {
+        if (value == null) return false;
+        if (Array.isArray(value)) return value.length > 0;
+        if (typeof value === 'object') {
+            if (Array.isArray(value.entries)) return value.entries.length > 0 || Object.keys(value).some(k => k !== 'entries');
+            return Object.keys(value).length > 0;
+        }
+        return true;
+    }
+    for (const field of ['withdrawals','certificates','certs','update','proposalProcedures','votingProcedures','donation','treasuryDonation','currentTreasuryValue','treasuryValue']) {
+        if (populated(body[field])) throw new Error('Unrelated transaction action: '+field);
+    }
+    if (operationType !== 'INITIALIZE_REGISTRY' && populated(body.mint)) throw new Error('Unexpected mint or burn');
+    if (body.networkId != null && body.networkId !== 0 && body.networkId !== '0') throw new Error('Unexpected transaction network');
+    return true;
 }
