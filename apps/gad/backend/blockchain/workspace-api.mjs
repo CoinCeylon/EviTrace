@@ -88,5 +88,5 @@ export function createWorkspaceApi({db, walletAuthorization, receipts, examinati
             return examinationSummary(update({transferId,examinerKeyHash:grant.paymentKeyHash}),grant);
         } catch { fail(409,"Examination action unavailable; refresh the workspace"); }
     }
-    return Object.freeze({getWorkspace,changeExamination});
+    return Object.freeze({getWorkspace,changeExamination,requireIdentity:identity});
 }

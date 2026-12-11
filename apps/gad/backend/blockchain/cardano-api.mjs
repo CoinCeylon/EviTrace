@@ -1,3 +1,4 @@
+import { MAX_PRIVATE_JSON_BYTES } from "./confidential-records.mjs";
 import http from "node:http";
 
 export function createCardanoApi({
@@ -7,7 +8,8 @@ export function createCardanoApi({
     authService,
     operationApi,
     registryActions,
-    workspaceApi
+    workspaceApi,
+    confidentialApi
 } = {}) {
     if (
         typeof walletAuthorization?.issue !== "function" ||
@@ -82,7 +84,7 @@ export function createCardanoApi({
         );
     }
 
-    async function readJson(req) {
+    async function readJson(req, maxBytes = 81920) {
         if (
             !/^application\/json(?:;|$)/i.test(
                 req.headers["content-type"] || ""
@@ -97,7 +99,7 @@ export function createCardanoApi({
         for await (const chunk of req) {
             size += chunk.length;
 
-            if (size > 81920) {
+            if (size > maxBytes) {
                 fail(413, "Request too large");
             }
 
@@ -251,6 +253,23 @@ export function createCardanoApi({
                     frontendSigning: operationApi?.frontendSigningEnabled === true,
                     registryActions: !!registryActions
                 });
+            }
+
+            const privatePath = pathname.match(/^\/api\/v1\/cardano\/confidential\/([A-Za-z0-9_-]{1,128})(?:\/(inspection|reject|findings|report|review|pdf)(?:\/([1-9][0-9]{0,8}))?)?$/);
+            if (privatePath) {
+                const [,transferId,action,documentVersion] = privatePath;
+                if ((action === "pdf") !== !!documentVersion) fail(404,"Route unavailable");
+                const reading = !action || action === "pdf";
+                if (req.method !== (reading ? "GET" : "POST")) fail(405,"Method not allowed");
+                if ((req.headers.origin && req.headers.origin !== allowedOrigin) ||
+                    (!reading && req.headers.origin !== allowedOrigin) || req.headers["sec-fetch-site"] === "cross-site") fail(403,"Cross-origin request denied");
+                const session = await authenticate(req);
+                if (typeof session?.userId !== "string" || typeof session?.sessionId !== "string") fail(401,"Sign in again");
+                if (!confidentialApi) fail(503,"Confidential storage is not configured");
+                if (!action) return json(res,200,await confidentialApi.get(session,transferId));
+                if (action === "pdf") return json(res,200,await confidentialApi.getPdf(session,transferId,Number(documentVersion)));
+                const input = await readJson(req,action === "report" ? MAX_PRIVATE_JSON_BYTES : 81920);
+                return json(res,200,await confidentialApi.change(session,transferId,action,input));
             }
 
             const workspacePath = pathname === "/api/v1/cardano/workspace";

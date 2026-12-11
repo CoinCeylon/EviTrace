@@ -772,3 +772,90 @@ test("Workspace HTTP authenticates and rejects cross-origin or client-selected i
     assert.equal((await fetch(path,{method:"POST",headers,body:JSON.stringify({examinerKeyHash:"fake"})})).status,400);
     assert.equal((await fetch(path,{method:"POST",headers,body:"{}"})).status,200);
 });
+
+
+import {createConfidentialRecords,reportCommitment as privateReportCommitment,decodeReportPdf} from "./blockchain/confidential-records.mjs";
+import {createConfidentialApi} from "./blockchain/confidential-api.mjs";
+import {randomBytes as privateRandomBytes} from "node:crypto";
+const privatePdf=Buffer.from("%PDF-1.4\nPrivate report fixture\n%%EOF\n").toString("base64");
+async function confidentialFixture(t,{finalized=false}={}){
+    const f=await workspaceFixture(t);
+    const key=privateRandomBytes(32),records=createConfidentialRecords({db:f.db,key});
+    // In this fixture only, simulate the verified local Registry view for authorization tests.
+    let activeSupervisor="a4".repeat(28);
+    const registryWorkflow={current:()=>({datum:{supervisor:activeSupervisor}})};
+    const api=createConfidentialApi({db:f.db,records,requireIdentity:f.workspaceApi.requireIdentity,receipts:f.receipts,examinations:f.examinations,registryWorkflow});
+    if(finalized)f.finalizeAssignment();
+    const officerSession=f.session("OFFICER-01"),examinerSession=f.session("EXAM-01"),supervisorSession=f.session("SUPERVISOR-01");
+    const change=(session,action,input)=>api.change(session,"TR-001",action,input);
+    const complete=async()=>{await f.workspaceApi.changeExamination(examinerSession,"TR-001","start");await change(examinerSession,"findings",{expectedVersion:0,notes:"Private finding"});await f.workspaceApi.changeExamination(examinerSession,"TR-001","complete");};
+    return {...f,api,records,key,officerSession,examinerSession,supervisorSession,change,complete,revokeSupervisor:()=>{activeSupervisor="fe".repeat(28)}};
+}
+test("Private records encrypted, authenticated, versioned and not readable with wrong key",async t=>{
+    const f=await confidentialFixture(t);
+    // Fixture examinationFixture already linked receipt; use separate verified receipt for inspection.
+    f.receipts.registerVerifiedTransfer({transferId:"TR-PRIVATE",assetUnit:policyId+"fe".repeat(32)});
+    const input={expectedVersion:0,sealNumber:"SECRET-SEAL",condition:"INTACT",notes:"Private inspection"};
+    const result=await f.api.change(f.officerSession,"TR-PRIVATE","inspection",input);
+    assert.equal(result.inspection.sealNumber,"SECRET-SEAL");
+    const row=f.db.prepare("SELECT * FROM gad_confidential_records WHERE transfer_id='TR-PRIVATE'").get();
+    assert.equal(Buffer.from(row.ciphertext).includes(Buffer.from("SECRET-SEAL")),false);
+    assert.throws(()=>createConfidentialRecords({db:f.db,key:privateRandomBytes(32)}).latest("TR-PRIVATE","inspection"));
+    await assert.rejects(f.api.change(f.officerSession,"TR-PRIVATE","inspection",input),{status:409});
+    const next=await f.api.change(f.officerSession,"TR-PRIVATE","inspection",{...input,expectedVersion:1,condition:"DAMAGED"});
+    assert.equal(next.inspection.version,2);assert.equal(f.records.get("TR-PRIVATE","inspection",1).condition,"INTACT");
+});
+test("Manual rejection is atomic, private, and prevents subsequent acceptance",async t=>{
+    const f=await confidentialFixture(t);
+    f.receipts.registerVerifiedTransfer({transferId:"TR-REJECT",assetUnit:policyId+"fd".repeat(32)});
+    const result=await f.api.change(f.officerSession,"TR-REJECT","reject",{reason:"Confidential damage"});
+    assert.equal(result.receiptStatus,"REJECTED");assert.equal(f.receipts.get("TR-REJECT").operationId,null);
+    assert.equal(JSON.stringify(f.receipts.get("TR-REJECT")).includes("Confidential damage"),false);
+    assert.equal(f.records.latest("TR-REJECT","rejection").reason,"Confidential damage");
+    await assert.rejects(f.api.change(f.officerSession,"TR-REJECT","reject",{reason:"Other"}),{status:409});
+    // Underlying canonical receipt service rejects the state even if a draft exists.
+    await f.transactions.createDraft({operationId:"OP-REJECT-ACCEPT",operationType:"ACCEPT_EVIDENCE",subjectId:"TR-REJECT"});
+    assert.throws(()=>f.receipts.requestAcceptance({transferId:"TR-REJECT",operationId:"OP-REJECT-ACCEPT",officerKeyHash:officer,eventCommitment:"99".repeat(32)}),/not awaiting acceptance/);
+});
+test("Findings and PDF accessible only to finalized assigned Examiner and current Supervisor",async t=>{
+    const f=await confidentialFixture(t,{finalized:true});
+    await assert.rejects(f.change(f.examinerSession,"report",{expectedVersion:0,pdfBase64:privatePdf}),{status:409});
+    await f.complete();
+    const result=await f.change(f.examinerSession,"report",{expectedVersion:0,pdfBase64:privatePdf});
+    assert.equal(result.report.version,1);assert.equal(result.report.status,"AWAITING_REVIEW");assert.equal(Object.hasOwn(result.report,"pdfBase64"),false);
+    await assert.rejects(f.api.getPdf(f.session("EXAM-02"),"TR-001",1),{status:404});
+    await assert.rejects(f.api.getPdf(f.officerSession,"TR-001",1),{status:403});
+    await assert.rejects(f.api.get(f.session("TREASURER-01"),"TR-001"),{status:403});
+    assert.equal((await f.api.getPdf(f.supervisorSession,"TR-001",1)).pdfBase64,privatePdf);
+    f.revokeSupervisor();await assert.rejects(f.api.getPdf(f.supervisorSession,"TR-001",1),{status:404});
+});
+test("Corrections create new report versions and old approval cannot apply",async t=>{
+    const f=await confidentialFixture(t,{finalized:true});await f.complete();
+    const first=(await f.change(f.examinerSession,"report",{expectedVersion:0,pdfBase64:privatePdf})).report;
+    const review={expectedVersion:0,reportVersion:first.version,reportCommitment:first.commitment,decision:"return",comment:"Correct report"};
+    await assert.rejects(f.change(f.examinerSession,"review",review),{status:403});
+    await f.change(f.supervisorSession,"review",review);
+    const second=(await f.change(f.examinerSession,"report",{expectedVersion:1,pdfBase64:privatePdf})).report;
+    assert.equal(second.version,2);assert.notEqual(second.commitment,first.commitment);
+    await assert.rejects(f.change(f.supervisorSession,"review",{...review,expectedVersion:1,decision:"approve"}),{status:409});
+    await f.change(f.supervisorSession,"review",{expectedVersion:1,reportVersion:2,reportCommitment:second.commitment,decision:"approve",comment:""});
+    assert.equal(f.api.approvedReport("TR-001").reportCommitment,second.commitment);
+    await assert.rejects(f.change(f.examinerSession,"report",{expectedVersion:2,pdfBase64:privatePdf}),{status:409});
+    f.revokeSupervisor();assert.equal(f.api.approvedReport("TR-001"),null);
+});
+test("Private HTTP routes require authorization and cannot issue a report",async t=>{
+    const f=await confidentialFixture(t,{finalized:true});const origin="http://localhost:5173";
+    const app=createCardanoApi({walletAuthorization:f.walletAuthorization,confidentialApi:f.api,allowedOrigin:origin,authenticate:async req=>req.headers.cookie==="test=examiner"?f.examinerSession:null});
+    await new Promise(resolve=>app.server.listen(0,"127.0.0.1",resolve));t.after(()=>app.close());
+    const base="http://127.0.0.1:"+app.server.address().port+"/api/v1/cardano/confidential/TR-001";
+    const headers={Cookie:"test=examiner",Origin:origin,"Content-Type":"application/json"};
+    assert.equal((await fetch(base)).status,401);
+    assert.equal((await fetch(base,{headers})).status,200);
+    assert.equal((await fetch(base+"/findings",{method:"POST",headers:{...headers,Origin:"http://example.invalid"},body:"{}"})).status,403);
+    assert.equal((await fetch(base+"/issue",{method:"POST",headers,body:"{}"})).status,404);
+});
+test("PDF envelope and report commitment reject invalid inputs",()=>{
+    assert.throws(()=>decodeReportPdf("not a PDF"));assert.throws(()=>decodeReportPdf(Buffer.from("%PDF-1.4\nmissing ending").toString("base64")));
+    const salt=Buffer.alloc(32),pdf=decodeReportPdf(privatePdf);
+    assert.notEqual(privateReportCommitment("TR-001",1,pdf,salt),privateReportCommitment("TR-001",2,pdf,salt));
+});

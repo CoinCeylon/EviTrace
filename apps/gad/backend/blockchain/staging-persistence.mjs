@@ -1,3 +1,5 @@
+import { loadConfidentialKey, createConfidentialRecords } from "./confidential-records.mjs";
+import { createConfidentialApi } from "./confidential-api.mjs";
 import { createWorkspaceApi } from "./workspace-api.mjs";
 import { createOperationApi } from "./operation-api.mjs";
 import { createOperationIndex } from "./operation-index.mjs";
@@ -396,8 +398,15 @@ export function openPersistentStaging({
         });
         const workspaceApi = createWorkspaceApi({db, walletAuthorization:runtime.walletAuthorization,
             receipts, examinations, registryWorkflow, bindings});
+        const confidentialKey = loadConfidentialKey(dir);
+        const confidentialApi = confidentialKey ? createConfidentialApi({
+            db, records:createConfidentialRecords({db,key:confidentialKey}),
+            requireIdentity:workspaceApi.requireIdentity,receipts,examinations,registryWorkflow
+        }) : null;
+        confidentialKey?.fill(0);
         return Object.freeze({
-            runtime: Object.freeze({ ...runtime, operationApi, workspaceApi }),
+            runtime: Object.freeze({ ...runtime, operationApi, workspaceApi, confidentialApi }),
+            confidentialApi,
             transactions,
             reservations,
             receipts,

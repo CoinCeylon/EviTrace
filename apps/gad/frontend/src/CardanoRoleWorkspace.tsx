@@ -1,3 +1,4 @@
+import { CardanoConfidentialPanel } from './CardanoConfidentialPanel'
 import { useRef, useState } from 'react'
 import type { User } from './gadBackend'
 
@@ -56,8 +57,9 @@ export function CardanoRoleWorkspace({api,user,disabled,registryActions}:{api:Ap
                     <details><summary>Evidence asset identity</summary><p className="mono gad-hash">{item.assetUnit}</p></details>
                     <p>Custody operation: {item.operationId||'Not requested'} · {readable(item.operationStatus)}</p>
                     <p>Examiner assignment: {item.assignmentEligible?'Eligible after confirmed receipt':readable(item.examinationStatus)}</p>
+                    <CardanoConfidentialPanel api={api} transferId={item.transferId} role={user.role} disabled={locked} onChanged={reload}/>
                 </article>)}
-                <p className="muted">Inspection, acceptance, rejection and assignment requests require trusted Police B ingestion and reviewed evidence data. They are not enabled here.</p>
+                <p className="muted">Local inspection and rejection require configured encrypted storage. Acceptance and assignment transaction requests require trusted Police B ingestion and live preparation services.</p>
             </>}
             {(user.role==='examiner'||user.role==='supervisor')&&<>
                 <h4>{user.role==='examiner'?'My examinations':'Institutional examination overview'}</h4>
@@ -71,8 +73,9 @@ export function CardanoRoleWorkspace({api,user,disabled,registryActions}:{api:Ap
                     {item.canStart&&<button disabled={locked} onClick={()=>examination(item,'start')}>Start examination</button>}
                     {item.canComplete&&<button disabled={locked} onClick={()=>examination(item,'complete')}>Mark examination complete</button>}
                     <p>Report release: blocked until required confidential verification is available.</p>
+                    {item.assignmentStatus==='APPLIED'&&<CardanoConfidentialPanel api={api} transferId={item.transferId} role={user.role} disabled={locked} onChanged={reload}/>}
                 </article>)}
-                <p className="muted">Report editing, document access and confidential proof submission are not enabled.</p>
+                <p className="muted">Private report upload and review require configured encrypted storage. Midnight proof submission remains unavailable.</p>
             </>}
             {user.role==='admin'&&<>
                 <h4>Institutional accounts</h4>
