@@ -1,3 +1,6 @@
+import { createLifecycleService } from "./lifecycle-service.mjs";
+import { createNotificationOutbox } from "./notification-outbox.mjs";
+import { createReportReleaseService } from "./report-release-service.mjs";
 import { createEvidenceDraftApi } from "./evidence-draft-api.mjs";
 import { createVerifiedIngress } from "./verified-ingress.mjs";
 import { loadConfidentialKey, createConfidentialRecords } from "./confidential-records.mjs";
@@ -411,8 +414,19 @@ export function openPersistentStaging({
             if (!privateRecords) throw new Error("Confidential storage required");
             return createVerifiedIngress({db,records:privateRecords,receipts,authenticateSender,verifyLedger});
         }
+        const notificationOutbox = createNotificationOutbox({db,receipts,clock});
+        function createLifecycle(options) {
+            return createLifecycleService({...options,store:transactions,workflows,network:deployment.network});
+        }
+        function createReportRelease(options) {
+            if (!privateRecords || !confidentialApi) throw new Error("Confidential storage required");
+            return createReportReleaseService({...options,store:transactions,examinations,confidentialApi,records:privateRecords});
+        }
         confidentialKey?.fill(0);
         return Object.freeze({
+            notificationOutbox,
+            createLifecycle,
+            createReportRelease,
             runtime: Object.freeze({ ...runtime, operationApi, workspaceApi, confidentialApi, evidenceDraftApi }),
             createIngress,
             confidentialApi,
