@@ -1,3 +1,5 @@
+import { createEvidenceDraftApi } from "./evidence-draft-api.mjs";
+import { createVerifiedIngress } from "./verified-ingress.mjs";
 import { loadConfidentialKey, createConfidentialRecords } from "./confidential-records.mjs";
 import { createConfidentialApi } from "./confidential-api.mjs";
 import { createWorkspaceApi } from "./workspace-api.mjs";
@@ -399,13 +401,20 @@ export function openPersistentStaging({
         const workspaceApi = createWorkspaceApi({db, walletAuthorization:runtime.walletAuthorization,
             receipts, examinations, registryWorkflow, bindings});
         const confidentialKey = loadConfidentialKey(dir);
-        const confidentialApi = confidentialKey ? createConfidentialApi({
-            db, records:createConfidentialRecords({db,key:confidentialKey}),
+        const privateRecords = confidentialKey ? createConfidentialRecords({db,key:confidentialKey}) : null;
+        const confidentialApi = privateRecords ? createConfidentialApi({
+            db, records:privateRecords,
             requireIdentity:workspaceApi.requireIdentity,receipts,examinations,registryWorkflow
         }) : null;
+        const evidenceDraftApi = confidentialApi ? createEvidenceDraftApi({db,records:privateRecords,receipts,examinations,transactions,confidentialApi,requireIdentity:workspaceApi.requireIdentity,bindings}) : null;
+        function createIngress({authenticateSender,verifyLedger}) {
+            if (!privateRecords) throw new Error("Confidential storage required");
+            return createVerifiedIngress({db,records:privateRecords,receipts,authenticateSender,verifyLedger});
+        }
         confidentialKey?.fill(0);
         return Object.freeze({
-            runtime: Object.freeze({ ...runtime, operationApi, workspaceApi, confidentialApi }),
+            runtime: Object.freeze({ ...runtime, operationApi, workspaceApi, confidentialApi, evidenceDraftApi }),
+            createIngress,
             confidentialApi,
             transactions,
             reservations,

@@ -859,3 +859,71 @@ test("PDF envelope and report commitment reject invalid inputs",()=>{
     const salt=Buffer.alloc(32),pdf=decodeReportPdf(privatePdf);
     assert.notEqual(privateReportCommitment("TR-001",1,pdf,salt),privateReportCommitment("TR-001",2,pdf,salt));
 });
+
+
+import {createEvidenceDraftApi} from "./blockchain/evidence-draft-api.mjs";
+import {createVerifiedIngress} from "./blockchain/verified-ingress.mjs";
+import {createHash as bridgeHash} from "node:crypto";
+function bridge(f){return createEvidenceDraftApi({db:f.db,records:f.records,receipts:f.receipts,examinations:f.examinations,transactions:f.transactions,confidentialApi:f.api,requireIdentity:f.workspaceApi.requireIdentity,bindings:[{userId:"EXAM-01",role:"examiner",paymentKeyHash:examinerKey}]});}
+function ingress(f,verify=async()=>true){return createVerifiedIngress({db:f.db,records:f.records,receipts:f.receipts,authenticateSender:async s=>s==="authenticated"?"police-b":null,verifyLedger:verify});}
+function incoming(){const bytes=Buffer.from("fixture attachment");return {transferId:"TR-BRIDGE",assetUnit:policyId+"ac".repeat(32),expectedSeal:"SEAL-BRIDGE",evidenceRef:{transactionId:"ae".repeat(32),outputIndex:0},attachments:[{id:"DOC-1",sha256:bridgeHash("sha256").update(bytes).digest("hex"),base64:bytes.toString("base64")}]};}
+const inspectionInput={expectedVersion:0,sealNumber:"SEAL-BRIDGE",condition:"INTACT",notes:"Private fixture"};
+test("Trusted ingress verifies authentication, attachment bytes and current ledger",async t=>{
+    const f=await confidentialFixture(t),input=incoming();
+    await assert.rejects(ingress(f).receive("bad",input),/authentication/);
+    await assert.rejects(ingress(f,async()=>false).receive("authenticated",input),/verification/);
+    await assert.rejects(ingress(f).receive("authenticated",{...input,attachments:[{...input.attachments[0],sha256:"00".repeat(32)}]}),/integrity/);
+    assert.equal(f.receipts.get(input.transferId),null);
+    await ingress(f).receive("authenticated",input);await ingress(f).receive("authenticated",input);
+    assert.equal(f.receipts.get(input.transferId).status,"AWAITING_ACCEPTANCE");
+    await assert.rejects(ingress(f).receive("authenticated",{...input,expectedSeal:"DIFFERENT"}),/Conflicting/);
+});
+test("Acceptance draft derives its commitment from matching verified encrypted inspection",async t=>{
+    const f=await confidentialFixture(t),input=incoming(),api=bridge(f);
+    await ingress(f).receive("authenticated",input);
+    await assert.rejects(api.create(f.officerSession,input.transferId,"accept",{inspectionVersion:1}),{status:409});
+    await f.api.change(f.officerSession,input.transferId,"inspection",inspectionInput);
+    assert.equal((await api.get(f.officerSession,input.transferId)).canAccept,true);
+    await assert.rejects(api.create(f.officerSession,input.transferId,"accept",{inspectionVersion:1,eventCommitment:"00".repeat(32)}),{status:400});
+    const result=await api.create(f.officerSession,input.transferId,"accept",{inspectionVersion:1});
+    assert.equal(result.status,"DRAFT");assert.equal(f.receipts.get(input.transferId).status,"ACCEPTANCE_PENDING");
+    assert.equal((await api.create(f.officerSession,input.transferId,"accept",{inspectionVersion:1})).operationId,result.operationId);
+    assert.equal(f.receipts.get(input.transferId).eventCommitment.length,64);
+});
+test("Mismatched or rejected inspection cannot create acceptance draft",async t=>{
+    const f=await confidentialFixture(t),input=incoming(),api=bridge(f);await ingress(f).receive("authenticated",input);
+    await f.api.change(f.officerSession,input.transferId,"inspection",{...inspectionInput,sealNumber:"WRONG"});
+    await assert.rejects(api.create(f.officerSession,input.transferId,"accept",{inspectionVersion:1}),{status:409});
+    await f.api.change(f.officerSession,input.transferId,"reject",{reason:"Wrong seal"});
+    await assert.rejects(api.create(f.officerSession,input.transferId,"accept",{inspectionVersion:1}),{status:409});
+    assert.equal(f.receipts.get(input.transferId).operationId,null);
+});
+test("Officer draft assigns an active Examiner only after finalized receipt",async t=>{
+    const f=await confidentialFixture(t),api=bridge(f);
+    await assert.rejects(api.create(f.officerSession,"TR-001","assign",{examinerUserId:"UNKNOWN"}),{status:409});
+    const result=await api.create(f.officerSession,"TR-001","assign",{examinerUserId:"EXAM-01"});
+    assert.equal(result.status,"DRAFT");assert.equal(f.examinations.get("TR-001").assignment.examinerKeyHash,examinerKey);
+});
+test("Report draft uses exact approved version, not a client-selected commitment",async t=>{
+    const f=await confidentialFixture(t,{finalized:true}),api=bridge(f);await f.complete();
+    const report=(await f.change(f.examinerSession,"report",{expectedVersion:0,pdfBase64:privatePdf})).report;
+    await assert.rejects(api.create(f.examinerSession,"TR-001","report",{reportVersion:1}),{status:409});
+    await f.change(f.supervisorSession,"review",{expectedVersion:0,reportVersion:1,reportCommitment:report.commitment,decision:"approve",comment:""});
+    await assert.rejects(api.create(f.session("EXAM-02"),"TR-001","report",{reportVersion:1}),{status:404});
+    const result=await api.create(f.examinerSession,"TR-001","report",{reportVersion:1});
+    assert.equal(result.status,"DRAFT");assert.equal(f.examinations.get("TR-001").report.reportCommitment,report.commitment);
+    f.revokeSupervisor();await assert.rejects(api.create(f.examinerSession,"TR-001","report",{reportVersion:1}),{status:409});
+});
+test("Draft HTTP routes enforce authenticated identity, exact fields and origin",async t=>{
+    const f=await confidentialFixture(t),api=bridge(f),input=incoming(),origin="http://localhost:5173";
+    await ingress(f).receive("authenticated",input);await f.api.change(f.officerSession,input.transferId,"inspection",inspectionInput);
+    const app=createCardanoApi({walletAuthorization:f.walletAuthorization,evidenceDraftApi:api,allowedOrigin:origin,authenticate:async req=>req.headers.cookie==="test=officer"?f.officerSession:null});
+    await new Promise(resolve=>app.server.listen(0,"127.0.0.1",resolve));t.after(()=>app.close());
+    const base="http://127.0.0.1:"+app.server.address().port+"/api/v1/cardano/drafts/"+input.transferId;
+    const headers={Cookie:"test=officer",Origin:origin,"Content-Type":"application/json"};
+    assert.equal((await fetch(base)).status,401);assert.equal((await fetch(base,{headers})).status,200);
+    const post=(body,override={})=>fetch(base+"/accept",{method:"POST",headers:{...headers,...override},body:JSON.stringify(body)});
+    assert.equal((await post({inspectionVersion:1},{Origin:"http://example.invalid"})).status,403);
+    assert.equal((await post({inspectionVersion:1,officerKeyHash:officer})).status,400);
+    assert.equal((await post({inspectionVersion:1})).status,200);
+});

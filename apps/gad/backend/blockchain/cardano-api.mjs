@@ -9,7 +9,8 @@ export function createCardanoApi({
     operationApi,
     registryActions,
     workspaceApi,
-    confidentialApi
+    confidentialApi,
+    evidenceDraftApi
 } = {}) {
     if (
         typeof walletAuthorization?.issue !== "function" ||
@@ -255,6 +256,16 @@ export function createCardanoApi({
                 });
             }
 
+            const draftPath = pathname.match(/^\/api\/v1\/cardano\/drafts\/([A-Za-z0-9_-]{1,128})(?:\/(accept|assign|report))?$/);
+            if (draftPath) {
+                const [,transferId,action]=draftPath;
+                if (req.method !== (action ? "POST" : "GET")) fail(405,"Method not allowed");
+                if ((req.headers.origin && req.headers.origin !== allowedOrigin) || (action && req.headers.origin !== allowedOrigin) || req.headers["sec-fetch-site"] === "cross-site") fail(403,"Cross-origin request denied");
+                const session=await authenticate(req);
+                if (typeof session?.userId !== "string" || typeof session?.sessionId !== "string") fail(401,"Sign in again");
+                if (!evidenceDraftApi) fail(503,"Draft services unavailable");
+                return json(res,200,action ? await evidenceDraftApi.create(session,transferId,action,await readJson(req)) : await evidenceDraftApi.get(session,transferId));
+            }
             const privatePath = pathname.match(/^\/api\/v1\/cardano\/confidential\/([A-Za-z0-9_-]{1,128})(?:\/(inspection|reject|findings|report|review|pdf)(?:\/([1-9][0-9]{0,8}))?)?$/);
             if (privatePath) {
                 const [,transferId,action,documentVersion] = privatePath;

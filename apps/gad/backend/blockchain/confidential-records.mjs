@@ -1,10 +1,10 @@
-import {randomBytes, createCipheriv, createDecipheriv, createHash, timingSafeEqual} from "node:crypto";
+import {randomBytes, createCipheriv, createDecipheriv, createHash, createHmac, timingSafeEqual} from "node:crypto";
 import {openSync, closeSync, fstatSync, readFileSync, constants} from "node:fs";
 import path from "node:path";
 
 export const MAX_PDF_BYTES = 1024 * 1024;
 export const MAX_PRIVATE_JSON_BYTES = 1500000;
-const kinds = new Set(["inspection", "rejection", "findings", "report", "review"]);
+const kinds = new Set(["inspection", "rejection", "findings", "report", "review", "ingress"]);
 const id = x => typeof x === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(x);
 const hash = x => typeof x === "string" && /^[a-f0-9]{64}$/.test(x);
 function requireThat(ok,message){if(!ok)throw new Error(message);}
@@ -73,7 +73,11 @@ export function createConfidentialRecords({db,key}={}) {
         db.prepare("INSERT INTO gad_confidential_records VALUES (?,?,?,?,?,?)").run(transferId,kind,version,nonce,ciphertext,cipher.getAuthTag());
         return {...value,version};
     }
-    return Object.freeze({latest,get,append});
+    // Provisional local event commitments. Never expose the encryption key or publish before team agreement.
+    // Derive a domain-separated HMAC key; the event fields stay private.
+    const eventKey=createHmac("sha256",secret).update("EviTrace/GAD/local-event-key/v1").digest();
+    function commitEvent(parts){return createHmac("sha256",eventKey).update(JSON.stringify(["EviTrace/GAD/local-event/v1",...parts])).digest("hex");}
+    return Object.freeze({latest,get,append,commitEvent});
 }
 
 export function verifyStoredReport(transferId,report){
