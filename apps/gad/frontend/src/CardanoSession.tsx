@@ -1,3 +1,4 @@
+import './gad-staging.css'
 import { CardanoRoleWorkspace } from './CardanoRoleWorkspace'
 import { CardanoOperationReview } from './CardanoOperationReview'
 import {
@@ -70,6 +71,7 @@ export function CardanoSession() {
     const [grant, setGrant] =
         useState<VerifiedWallet | null>(null)
 
+    const [page, setPage] = useState<'work' | 'transactions' | 'identity'>('work')
     const [account, setAccount] = useState('')
     const [password, setPassword] = useState('')
 
@@ -106,6 +108,7 @@ export function CardanoSession() {
                     const session =
                         await stagingApi<User>('/auth/me')
 
+                    await stagingApi('/cardano/wallet/revoke', {})
                     if (active) setUser(session)
 
                 } catch (e) {
@@ -202,6 +205,7 @@ export function CardanoSession() {
 
                 setGrant(null)
                 setUser(session)
+                setPage('work')
 
             } finally {
                 setPassword('')
@@ -216,6 +220,7 @@ export function CardanoSession() {
 
         void run(async () => {
             setGrant(null)
+            await stagingApi('/cardano/wallet/revoke', {})
 
             const result =
                 await verifyRegisteredWallet(stagingApi)
@@ -255,7 +260,7 @@ export function CardanoSession() {
         })
     }
 
-    return (
+    if (!user || !ready || !available) return (
         <main className="gad-login">
             <section className="card">
                 <h1>EviTrace · GAD</h1>
@@ -321,109 +326,41 @@ export function CardanoSession() {
                             {busy ? 'Signing in…' : 'Sign in'}
                         </button>
                     </form>
-                ) : (
-                    <>
-                        <h2>{labels[user.role]}</h2>
-                        <p className="muted">{{
-                            officer: 'Evidence receipt, inspection and examiner assignment',
-                            examiner: 'Assigned evidence, examination and report preparation',
-                            supervisor: 'Assignment and report review; operational approvals',
-                            admin: 'Institutional account and Supervisor Registry management',
-                            treasurer: 'Treasury funding and final transaction authorization',
-                            recipient: 'Authorized report access'
-                        }[user.role]}</p>
-                        <p className="practice-note">Staging role workspace. Only server-authorized capabilities are available; live submission remains disabled.</p>
-                        <p className="mono">{user.user}</p>
-
-                        <p>
-                            Account authentication:
-                            {' '}Verified
-                        </p>
-
-                        <p>
-                            Wallet ownership:
-                            {' '}
-                            {grant
-                                ? 'Verified'
-                                : 'Not verified'}
-                        </p>
-
-                        {grant && (
-                            <div className="gad-extra">
-                                <p>Last verified payment key</p>
-
-                                <p className="mono gad-hash">
-                                    {grant.paymentKeyHash}
-                                </p>
-
-                                <p>
-                                    Authorization expires:
-                                    {' '}
-                                    {new Date(
-                                        grant.expiresAt
-                                    ).toLocaleTimeString()}
-                                </p>
-
-                                <p className="muted">
-                                    This is the last verified
-                                    identity, not a continuous
-                                    check of the active wallet.
-                                </p>
-                            </div>
-                        )}
-
-                        <div className="btns">
-                            <button
-                                className="primary"
-                                disabled={busy}
-                                onClick={verifyWallet}
-                            >
-                                {busy
-                                    ? 'Request in progress…'
-                                    : grant
-                                        ? 'Verify wallet again'
-                                        : 'Connect and verify 1AM'}
-                            </button>
-
-                            <button
-                                disabled={busy}
-                                onClick={signOut}
-                            >
-                                Sign out
-                            </button>
-                        </div>
-
-                        <hr />
-
-                        {grant && (
-                            <CardanoRoleWorkspace key={grant.verifiedAt} api={stagingApi} user={user}
-                                disabled={busy} registryActions={capabilities.registry}/>
-                        )}
-                        {grant && (
-                            <CardanoOperationReview
-                                key={grant.verifiedAt}
-                                api={stagingApi}
-                                account={user}
-                                queueEnabled={capabilities.queue}
-                                signingEnabled={capabilities.signing}
-                                disabled={busy}
-                            />
-                        )}
-
-                        <h3>Workspace capabilities</h3>
-
-                        <p>
-                            Cardano operations:
-                            {' '}{capabilities.signing ? 'Signing available when authorized' : 'Signing disabled'}
-                        </p>
-
-                        <p>
-                            Midnight integration:
-                            {' '}Awaiting shared SDK
-                        </p>
-                    </>
-                )}
+                ) : null}
             </section>
         </main>
     )
+
+    const roleTitle = {officer:'Evidence inbox', examiner:'My examinations', supervisor:'Review and approvals', admin:'Institutional administration', treasurer:'Treasury authorization', recipient:'Report access'}[user.role]
+    const roleDescription = {officer:'Inspect received evidence and prepare custody or assignment requests.', examiner:'Manage assigned examinations and confidential report versions.', supervisor:'Review authorized examinations and report versions.', admin:'Inspect institutional accounts and the Supervisor Registry.', treasurer:'Review authorized transaction requests and their signing status.', recipient:'Access authorized reports when release is enabled.'}[user.role]
+    return <div className="staging-shell">
+        <header className="staging-top">
+            <div className="staging-brand"><span className="staging-mark" aria-hidden="true">E</span><div><strong>EviTrace</strong><span>Government Analyst Department</span></div></div>
+            <div className="staging-top-right"><span className="staging-env">Local staging · no live transactions</span><span className="staging-user">{labels[user.role]}<small>{user.user}</small></span><button disabled={busy} onClick={signOut}>Sign out</button></div>
+        </header>
+        <aside className="staging-sidebar">
+            <p className="staging-nav-label">WORKSPACE</p>
+            <nav aria-label="Institutional workspace">
+                <button aria-current={page==='work'?'page':undefined} onClick={()=>setPage('work')}>{roleTitle}</button>
+                <button aria-current={page==='transactions'?'page':undefined} onClick={()=>setPage('transactions')}>Transaction review</button>
+                <button aria-current={page==='identity'?'page':undefined} onClick={()=>setPage('identity')}>Identity &amp; system status</button>
+            </nav>
+            <div className="staging-side-note"><strong>Development environment</strong><p>Real account and wallet verification. Cardano submission and Midnight verification are not activated.</p></div>
+        </aside>
+        <main className="staging-main">
+            <div className="staging-heading"><div><p className="staging-eyebrow">GAD / {labels[user.role]}</p><h1>{page==='work'?roleTitle:page==='transactions'?'Cardano transaction review':'Identity & system status'}</h1><p className="muted">{page==='work'?roleDescription:page==='transactions'?'Review only the operations your authenticated role is permitted to access.':'Account, wallet authorization and integration capabilities.'}</p></div></div>
+            <div className="staging-status-grid">
+                <div className="staging-stat"><span>Institutional account</span><strong className="staging-ok">Verified</strong><small>{user.user}</small></div>
+                <div className="staging-stat"><span>Wallet ownership</span><strong className={grant?'staging-ok':'staging-warn'}>{grant?'Verified':'Verification required'}</strong><small>{grant?'Expires '+new Date(grant.expiresAt).toLocaleTimeString():'Connect registered 1AM wallet'}</small></div>
+                <div className="staging-stat"><span>Cardano operations</span><strong>{capabilities.signing?'Authorized signing':'Signing disabled'}</strong><small>No live submission</small></div>
+                <div className="staging-stat"><span>Midnight</span><strong className="staging-warn">Awaiting SDK</strong><small>Confidential proof integration pending</small></div>
+            </div>
+            <div className="staging-actions"><button className="primary" disabled={busy} onClick={verifyWallet}>{busy?'Request in progress…':grant?'Verify wallet again':'Connect and verify 1AM'}</button>{grant&&<span className="muted">Last verified identity, not a continuous wallet check.</span>}</div>
+            {error&&<p className="err staging-alert" role="alert">{error}</p>}{message&&<p className="staging-alert" role="status">{message}</p>}
+            {!grant&&<section className="staging-panel"><h2>Verify your registered wallet</h2><p>Use the correct 1AM testnet wallet. Institutional data and transaction queues remain unavailable until ownership is verified.</p></section>}
+            {grant&&<div hidden={page!=='work'} className="staging-panel"><CardanoRoleWorkspace key={grant.verifiedAt} api={stagingApi} user={user} disabled={busy} registryActions={capabilities.registry}/></div>}
+            {grant&&<div hidden={page!=='transactions'} className="staging-panel"><CardanoOperationReview key={grant.verifiedAt} api={stagingApi} account={user} queueEnabled={capabilities.queue} signingEnabled={capabilities.signing} disabled={busy}/></div>}
+            {page==='identity'&&<section className="staging-panel"><h2>Registered identity</h2><dl className="staging-details"><dt>Account</dt><dd>{user.user}</dd><dt>Role</dt><dd>{labels[user.role]}</dd><dt>Payment key (last verified)</dt><dd className="mono gad-hash">{grant?.paymentKeyHash||'Not verified'}</dd><dt>Authorization expiry</dt><dd>{grant?new Date(grant.expiresAt).toLocaleString():'Not verified'}</dd><dt>Operation queue</dt><dd>{capabilities.queue?'Available':'Unavailable'}</dd><dt>Registry actions</dt><dd>{capabilities.registry?'Available when authorized':'Disabled'}</dd></dl><p className="practice-note">No simulated confirmations are used by this workspace. A confirmed institutional Registry and trusted ledger provider are required for live operations.</p></section>}
+        </main>
+    </div>
 }

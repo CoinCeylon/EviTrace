@@ -409,5 +409,5 @@ const stagingPath =
     location.pathname.replace(/\/$/, '') === '/cardano-staging'
 
 createRoot(document.getElementById('root')!).render(
-    stagingPath ? <CardanoSession /> : <Root />
+    stagingPath ? <CardanoSession /> : <><div className="practice-environment-banner" role="note">PRACTICE ONLY · Fictional evidence and simulated blockchain confirmations · Do not use real evidence or wallet credentials.</div><Root /></>
 )

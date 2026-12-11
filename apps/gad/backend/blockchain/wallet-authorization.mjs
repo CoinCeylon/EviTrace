@@ -161,6 +161,7 @@ export function createWalletAuthorization({
     );
 
     const grants = new Map();
+    const pending = new Map();
 
     async function resolveIdentity(session) {
         requireThat(
@@ -216,16 +217,36 @@ export function createWalletAuthorization({
         }
     }
 
+    function revoke(session) {
+        requireThat(typeof session?.sessionId === "string" && session.sessionId.length > 0, "Authenticated session required");
+        grants.delete(session.sessionId);
+        pending.delete(session.sessionId);
+    }
+
     async function issue(session) {
-        return identityService.issue(session);
+        revoke(session);
+        for (const [id, entry] of pending) {
+            if (entry.expiresAt <= clock()) pending.delete(id);
+        }
+        requireThat(pending.size < maxGrants, "Wallet challenge capacity reached");
+        const entry = {expiresAt: clock() + 120000, challengeId: null};
+        pending.set(session.sessionId, entry);
+        try {
+            const challenge = await identityService.issue(session);
+            requireThat(pending.get(session.sessionId) === entry, "Wallet challenge superseded");
+            entry.challengeId = challenge.challengeId;
+            entry.expiresAt = challenge.expiresAt;
+            return challenge;
+        } catch (error) {
+            if (pending.get(session.sessionId) === entry) pending.delete(session.sessionId);
+            throw error;
+        }
     }
 
     async function verify(session, request) {
-        const verified =
-            await identityService.verify(
-                session,
-                request
-            );
+        const entry = pending.get(session?.sessionId);
+        requireThat(entry && entry.challengeId === request?.challengeId, "Unknown or consumed wallet challenge");
+        const verified = await identityService.verify(session, request);
 
         const live =
             await resolveIdentity(session);
@@ -261,10 +282,9 @@ export function createWalletAuthorization({
             expiresAt
         });
 
-        grants.set(
-            session.sessionId,
-            grant
-        );
+        requireThat(pending.get(session.sessionId) === entry, "Wallet challenge superseded or revoked");
+        pending.delete(session.sessionId);
+        grants.set(session.sessionId, grant);
 
         return { ...grant };
     }
@@ -295,6 +315,7 @@ export function createWalletAuthorization({
     return Object.freeze({
         issue,
         verify,
+        revoke,
         requireVerified
     });
 }

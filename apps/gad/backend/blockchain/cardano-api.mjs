@@ -223,6 +223,7 @@ export function createCardanoApi({
                         fail(400, "Unexpected logout fields");
                     }
 
+                    walletAuthorization.revoke?.(session);
                     authService.logout(
                         session.sessionId
                     );
@@ -483,6 +484,15 @@ export function createCardanoApi({
             // Explicit allowlist.
             // No existing demo route can execute here.
 
+            if (pathname === "/api/v1/cardano/wallet/revoke" && typeof walletAuthorization.revoke === "function") {
+                if (req.method !== "POST") fail(405, "Method not allowed");
+                if (req.headers.origin !== allowedOrigin) fail(403, "Cross-origin request denied");
+                const session = await authenticate(req);
+                if (typeof session?.userId !== "string" || typeof session?.sessionId !== "string") fail(401, "Sign in again");
+                if (!exactKeys(await readJson(req), [])) fail(400, "Unexpected revoke fields");
+                walletAuthorization.revoke(session);
+                return json(res, 200, {ok:true});
+            }
             if (
                 ![challengePath, verifyPath]
                     .includes(pathname)

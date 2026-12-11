@@ -91,6 +91,20 @@ test('Assembled staging: five real cryptographic identities, HTTP workspaces, pr
         sessions[role]=cookie;
         console.log('Verified assembled role: '+role);
     }
+    // Explicit re-verification and revocation must invalidate prior access.
+    const officerCookie=sessions.officer, officer=people.officer;
+    const reissue=async()=> (await request('/api/v1/cardano/wallet/challenge',{cookie:officerCookie,body:{}})).json;
+    const prove=async(challenge,status=200)=>request('/api/v1/cardano/wallet/verify',{cookie:officerCookie,body:{challengeId:challenge.challengeId,proof:officer.proof(challenge.payloadHex)},status});
+    const abandoned=await reissue();
+    await request('/api/v1/cardano/workspace',{cookie:officerCookie,status:403});
+    const current=await reissue();
+    await prove(abandoned,403);
+    await request('/api/v1/cardano/wallet/revoke',{cookie:officerCookie,body:{}});
+    await prove(current,403);
+    await request('/api/v1/cardano/workspace',{cookie:officerCookie,status:403});
+    await prove(await reissue());
+    await request('/api/v1/cardano/workspace',{cookie:officerCookie});
+    console.log('Wallet re-verification and explicit revocation passed');
     const cookie=sessions.officer,privateRoute=id=>'/api/v1/cardano/confidential/'+id,draftRoute=id=>'/api/v1/cardano/drafts/'+id;
     await request(privateRoute(a.transferId)+'/inspection',{cookie,body:{expectedVersion:0,sealNumber:a.expectedSeal,condition:'INTACT',notes:'SYNTHETIC TEST ONLY'}});
     assert.equal((await request(draftRoute(a.transferId),{cookie})).json.canAccept,true);
