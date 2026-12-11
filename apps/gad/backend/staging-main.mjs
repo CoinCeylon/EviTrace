@@ -1,3 +1,5 @@
+import { attachStagingFrontend } from "./blockchain/staging-frontend.mjs";
+import { fileURLToPath } from "node:url";
 import { createGad } from "./server.mjs";
 
 import {
@@ -39,6 +41,14 @@ try {
     app = await createGad({
         mode: "cardano-staging",
         cardanoRuntime: persistent.runtime
+    });
+
+    attachStagingFrontend({
+        server: app.server,
+        directory: fileURLToPath(
+            new URL("../frontend/dist/", import.meta.url)
+        ),
+        allowedOrigin: origin
     });
 
     await new Promise((resolve, reject) => {

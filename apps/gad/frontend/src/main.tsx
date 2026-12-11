@@ -1,3 +1,4 @@
+import { CardanoSession } from './CardanoSession'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { IssuedReport, type Examination } from './ExaminationQueueItem'
@@ -404,4 +405,9 @@ function Root(){
  return user.role==='officer'?<App officerRef={user.user} onSignOut={endSession} onWallet={onWallet}/>:user.role==='examiner'?<ExaminerDashboard key={user.user} user={user} onSignOut={signOut} onWallet={onWallet}/>:<SupervisorDashboard key={user.user} user={user} onSignOut={signOut} onWallet={onWallet}/>
 
 }
-createRoot(document.getElementById('root')!).render(<Root />)
+const stagingPath =
+    location.pathname.replace(/\/$/, '') === '/cardano-staging'
+
+createRoot(document.getElementById('root')!).render(
+    stagingPath ? <CardanoSession /> : <Root />
+)
