@@ -780,3 +780,307 @@ test("prevent reconciliation of unprepared operation", async t => {
         /Atomically prepared operation required/
     );
 });
+
+import {
+    createOperationPreparation
+} from "./blockchain/operation-preparation.mjs";
+
+async function preparationFixture(
+    t,
+    { linkRequest = true } = {}
+) {
+    const f = await coordinatorFixture(t);
+
+    if (linkRequest) {
+        f.request();
+    }
+
+    const preparation = createOperationPreparation({
+        store: f.transactions,
+        workflows: f.coordinator,
+        deployment
+    });
+
+    const template = f.makeRecord();
+
+    const collateral = {
+        transactionId: "99".repeat(32),
+        outputIndex: 0
+    };
+
+    const stateInput =
+        template.reservationEntries[0].reference;
+
+    function refs(reference) {
+        assert.equal(reference.outputIndex, 0);
+
+        return "81825820" +
+            reference.transactionId + "00";
+    }
+
+    // Synthetic CBOR for offline testing only.
+    //
+    // Body field 3 = expiry slot 150.
+    // Body field 8 = validity start slot 90.
+    //
+    // No live submission is attempted.
+
+    const unsignedTx =
+        "84a7" +
+        "00" + refs(stateInput) +
+        "0180" +
+        "0200" +
+        "031896" +
+        "08185a" +
+        "0d" + refs(collateral) +
+        "0e82" +
+        "581c" + administrator +
+        "581c" + treasury +
+        "a0f5f6";
+
+    const plan = {
+        operationType: template.operationType,
+        unsignedTx,
+
+        requiredSigners:
+            template.requiredSigners,
+
+        signerRoles:
+            template.signerRoles,
+
+        previousState:
+            template.previousState,
+
+        expectedState:
+            template.expectedState,
+
+        reservationEntries: [
+            ...template.reservationEntries,
+
+            {
+                purpose: "collateral",
+                reference: collateral
+            }
+        ]
+    };
+
+    let builds = 0;
+
+    const validityCalls = [];
+
+    const adapter = {
+        createBuilder() {
+            return {
+                invalidBefore(slot) {
+                    validityCalls.push(["start", slot]);
+                },
+
+                invalidHereafter(slot) {
+                    validityCalls.push(["end", slot]);
+                }
+            };
+        }
+    };
+
+    const options = {
+        adapter,
+        validFromSlot: 90,
+        validUntilSlot: 150,
+
+        async build(scopedAdapter) {
+            builds++;
+
+            scopedAdapter.createBuilder();
+
+            return structuredClone(plan);
+        }
+    };
+
+    function prepare() {
+        return preparation.prepareLinkedOperation(
+            "REG-001",
+            options
+        );
+    }
+
+    return {
+        ...f,
+        plan,
+        options,
+        prepare,
+        validityCalls,
+
+        getBuildCount() {
+            return builds;
+        }
+    };
+}
+
+test("prepare linked application request with bounded CBOR", async t => {
+    const f = await preparationFixture(t);
+
+    const result = await f.prepare();
+
+    assert.equal(
+        result.status,
+        "AWAITING_SIGNATURES"
+    );
+
+    assert.equal(
+        result.atomicPreparation,
+        true
+    );
+
+    assert.equal(
+        f.coordinator.checkApplicationOperation(result),
+        true
+    );
+
+    assert.deepEqual(
+        f.validityCalls,
+        [
+            ["start", 90],
+            ["end", 150]
+        ]
+    );
+
+    assert.equal(
+        (await f.reservations.list()).length,
+        2
+    );
+});
+
+test("reject preparation without linked application request", async t => {
+    const f = await preparationFixture(t, {
+        linkRequest: false
+    });
+
+    await assert.rejects(
+        f.prepare(),
+        /Application operation mismatch/
+    );
+
+    assert.equal(
+        (await f.transactions.get("REG-001")).status,
+        "DRAFT"
+    );
+
+    assert.equal(
+        (await f.reservations.list()).length,
+        0
+    );
+});
+
+test("reject transaction plan with wrong requested Supervisor", async t => {
+    const f = await preparationFixture(t);
+
+    f.plan.expectedState.datum.supervisor =
+        supervisorB;
+
+    await assert.rejects(
+        f.prepare(),
+        /Application operation mismatch/
+    );
+
+    assert.equal(
+        (await f.reservations.list()).length,
+        0
+    );
+});
+
+test("reject incorrect completed transaction validity", async t => {
+    const f = await preparationFixture(t);
+
+    f.options.validUntilSlot = 151;
+
+    await assert.rejects(
+        f.prepare(),
+        /Completed transaction validity mismatch/
+    );
+
+    assert.equal(
+        (await f.transactions.get("REG-001")).status,
+        "DRAFT"
+    );
+
+    assert.equal(
+        (await f.reservations.list()).length,
+        0
+    );
+});
+
+test("failed builder preserves linked draft for retry", async t => {
+    const f = await preparationFixture(t);
+
+    const originalBuild = f.options.build;
+
+    f.options.build = async () => {
+        throw new Error("Treasury funding unavailable");
+    };
+
+    await assert.rejects(
+        f.prepare(),
+        /Treasury funding unavailable/
+    );
+
+    assert.equal(
+        (await f.transactions.get("REG-001")).status,
+        "DRAFT"
+    );
+
+    assert.equal(
+        f.registry.get("REG-001").status,
+        "PENDING"
+    );
+
+    assert.equal(
+        (await f.reservations.list()).length,
+        0
+    );
+
+    f.options.build = originalBuild;
+
+    const recovered = await f.prepare();
+
+    assert.equal(
+        recovered.status,
+        "AWAITING_SIGNATURES"
+    );
+});
+
+test("retry does not replace an already prepared transaction", async t => {
+    const f = await preparationFixture(t);
+
+    const first = await f.prepare();
+    const second = await f.prepare();
+
+    assert.deepEqual(first, second);
+
+    assert.equal(f.getBuildCount(), 1);
+
+    assert.equal(
+        (await f.reservations.list()).length,
+        2
+    );
+});
+
+test("reject retry when application authorization was revoked", async t => {
+    const f = await preparationFixture(t);
+
+    await f.prepare();
+
+    f.active.delete(supervisorA);
+
+    await assert.rejects(
+        f.prepare(),
+        /Existing operation no longer authorized/
+    );
+
+    // Do not silently release inputs of a
+    // previously prepared transaction.
+
+    assert.equal(
+        (await f.reservations.list()).length,
+        2
+    );
+});

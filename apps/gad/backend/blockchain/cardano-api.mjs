@@ -5,7 +5,8 @@ export function createCardanoApi({
     authenticate,
     allowedOrigin,
     authService,
-    operationApi
+    operationApi,
+    registryActions
 } = {}) {
     if (
         typeof walletAuthorization?.issue !== "function" ||
@@ -237,6 +238,112 @@ export function createCardanoApi({
                     role: session.role,
                     exp: session.expiresAt
                 });
+            }
+
+            const registryCreate =
+                pathname === "/api/v1/cardano/registry/requests";
+
+            const registryPrepare = pathname.match(
+                /^\/api\/v1\/cardano\/registry\/requests\/([A-Za-z0-9_-]{1,128})\/prepare$/
+            );
+
+            if (
+                registryActions &&
+                (registryCreate || registryPrepare)
+            ) {
+                if (req.method !== "POST") {
+                    fail(405, "Method not allowed");
+                }
+
+                if (
+                    req.headers.origin !== allowedOrigin ||
+                    req.headers["sec-fetch-site"] === "cross-site"
+                ) {
+                    fail(403, "Cross-origin request denied");
+                }
+
+                const session = await authenticate(req);
+
+                if (
+                    typeof session?.userId !== "string" ||
+                    typeof session?.sessionId !== "string"
+                ) {
+                    fail(401, "Sign in again");
+                }
+
+                let grant;
+
+                try {
+                    grant =
+                        await walletAuthorization.requireVerified(
+                            session
+                        );
+                } catch {
+                    fail(403, "Verified wallet required");
+                }
+
+                if (
+                    grant?.userId !== session.userId ||
+                    grant.role !== "admin"
+                ) {
+                    fail(403, "Administrator required");
+                }
+
+                const input = await readJson(req);
+
+                if (registryCreate) {
+                    if (
+                        !exactKeys(input, [
+                            "operationId",
+                            "operationType",
+                            "targetKeyHash"
+                        ]) ||
+                        !["INITIALIZE_REGISTRY",
+                          "REPLACE_SUPERVISOR"].includes(
+                            input.operationType
+                        ) ||
+                        typeof input.operationId !== "string" ||
+                        !/^[A-Za-z0-9_-]{1,128}$/.test(
+                            input.operationId
+                        ) ||
+                        typeof input.targetKeyHash !== "string" ||
+                        !/^[a-f0-9]{56}$/.test(
+                            input.targetKeyHash
+                        )
+                    ) {
+                        fail(400, "Invalid Registry request");
+                    }
+
+                    let result;
+
+                    try {
+                        result = await registryActions.create(
+                            session,
+                            input
+                        );
+                    } catch {
+                        fail(409, "Registry request unavailable");
+                    }
+
+                    return json(res, 200, result);
+                }
+
+                if (!exactKeys(input, [])) {
+                    fail(400, "Unexpected preparation fields");
+                }
+
+                let result;
+
+                try {
+                    result = await registryActions.prepare(
+                        session,
+                        registryPrepare[1]
+                    );
+                } catch {
+                    fail(409, "Registry preparation unavailable");
+                }
+
+                return json(res, 200, result);
             }
 
             const operationMatch = pathname.match(

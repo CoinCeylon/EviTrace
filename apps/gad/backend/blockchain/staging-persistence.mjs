@@ -1,3 +1,7 @@
+import { createFundedPreparation, createRegistryActions } from "./funded-preparation.mjs";
+import { createOperationContext } from "./operation-context.mjs";
+import { createOperationRequests } from "./operation-requests.mjs";
+import { createOperationPreparation } from "./operation-preparation.mjs";
 import { createWorkflowCoordinator } from "./workflow-coordinator.mjs";
 import { createRegistryWorkflow } from "./registry-workflow.mjs";
 import { createExaminationWorkflow } from "./examination-workflow.mjs";
@@ -268,6 +272,110 @@ export function openPersistentStaging({
             registryWorkflow
         });
 
+        const preparation = createOperationPreparation({
+            store: transactions,
+            workflows,
+            deployment
+        });
+
+        function checkActiveWallet(role, paymentKeyHash) {
+            const binding = bindings.find(
+                item =>
+                    item.role === role &&
+                    item.paymentKeyHash === paymentKeyHash
+            );
+
+            if (!binding) return false;
+
+            const account = db.prepare(`
+                SELECT role, active
+                FROM gad_cardano_accounts
+                WHERE user_id = ?
+            `).get(binding.userId);
+
+            return (
+                account?.role === role &&
+                account.active === 1
+            );
+        }
+
+        function createRequests(checkRequestPolicy) {
+            return createOperationRequests({
+                store: transactions,
+                receipts,
+                examinations,
+                registryWorkflow,
+                walletAuthorization:
+                    runtime.walletAuthorization,
+                checkActiveWallet,
+                checkRequestPolicy
+            });
+        }
+
+        function createContext({
+            readReviewedAcceptance,
+            checkPreparationPolicy
+        }) {
+            return createOperationContext({
+                store: transactions,
+                deployment,
+                receipts,
+                examinations,
+                registryWorkflow,
+                walletAuthorization:
+                    runtime.walletAuthorization,
+                checkActiveWallet,
+                readReviewedAcceptance,
+                checkPreparationPolicy
+            });
+        }
+
+        function createFundedPreparationService(options) {
+            return createFundedPreparation({
+                ...options,
+                store: transactions,
+                preparation,
+                reservations,
+                deployment
+            });
+        }
+
+        function createRegistryActionService(options) {
+            const allowed = new Set([
+                "INITIALIZE_REGISTRY",
+                "REPLACE_SUPERVISOR"
+            ]);
+
+            const requests = createRequests(
+                ({ grant, request }) =>
+                    grant.role === "admin" &&
+                    request.subjectId === "GAD" &&
+                    allowed.has(request.operationType)
+            );
+
+            const context = createContext({
+                readReviewedAcceptance: () => null,
+
+                checkPreparationPolicy:
+                    ({ grant, draft }) =>
+                        grant.role === "admin" &&
+                        draft.subjectId === "GAD" &&
+                        allowed.has(draft.operationType)
+            });
+
+            const fundedPreparation =
+                createFundedPreparationService({
+                    ...options,
+                    context
+                });
+
+            return createRegistryActions({
+                store: transactions,
+                requests,
+                fundedPreparation
+            });
+        }
+
         let closed = false;
 
         return Object.freeze({
@@ -278,6 +386,11 @@ export function openPersistentStaging({
             examinations,
             registryWorkflow,
             workflows,
+            preparation,
+            createRequests,
+            createContext,
+            createFundedPreparationService,
+            createRegistryActionService,
             provisionAccount,
 
             close() {
