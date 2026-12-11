@@ -1,3 +1,4 @@
+import { createWorkspaceApi } from "./workspace-api.mjs";
 import { createOperationApi } from "./operation-api.mjs";
 import { createOperationIndex } from "./operation-index.mjs";
 import { createFundedPreparation, createRegistryActions } from "./funded-preparation.mjs";
@@ -393,8 +394,10 @@ export function openPersistentStaging({
             checkSigningAllowed: () => false,
             frontendSigningEnabled: false
         });
+        const workspaceApi = createWorkspaceApi({db, walletAuthorization:runtime.walletAuthorization,
+            receipts, examinations, registryWorkflow, bindings});
         return Object.freeze({
-            runtime: Object.freeze({ ...runtime, operationApi }),
+            runtime: Object.freeze({ ...runtime, operationApi, workspaceApi }),
             transactions,
             reservations,
             receipts,

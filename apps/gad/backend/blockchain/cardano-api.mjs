@@ -6,7 +6,8 @@ export function createCardanoApi({
     allowedOrigin,
     authService,
     operationApi,
-    registryActions
+    registryActions,
+    workspaceApi
 } = {}) {
     if (
         typeof walletAuthorization?.issue !== "function" ||
@@ -250,6 +251,19 @@ export function createCardanoApi({
                     frontendSigning: operationApi?.frontendSigningEnabled === true,
                     registryActions: !!registryActions
                 });
+            }
+
+            const workspacePath = pathname === "/api/v1/cardano/workspace";
+            const examinationPath = pathname.match(/^\/api\/v1\/cardano\/examinations\/([A-Za-z0-9_-]{1,128})\/(start|complete)$/);
+            if (workspaceApi && (workspacePath || examinationPath)) {
+                if (req.method !== (workspacePath ? "GET" : "POST")) fail(405,"Method not allowed");
+                if ((req.headers.origin && req.headers.origin !== allowedOrigin) ||
+                    (!workspacePath && req.headers.origin !== allowedOrigin)) fail(403,"Cross-origin request denied");
+                const session = await authenticate(req);
+                if (typeof session?.userId !== "string" || typeof session?.sessionId !== "string") fail(401,"Sign in again");
+                if (workspacePath) return json(res,200,await workspaceApi.getWorkspace(session));
+                if (!exactKeys(await readJson(req),[])) fail(400,"Unexpected examination fields");
+                return json(res,200,await workspaceApi.changeExamination(session,examinationPath[1],examinationPath[2]));
             }
 
             const registryCreate =

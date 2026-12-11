@@ -1,3 +1,4 @@
+import { CardanoRoleWorkspace } from './CardanoRoleWorkspace'
 import { CardanoOperationReview } from './CardanoOperationReview'
 import {
     useEffect,
@@ -74,7 +75,7 @@ export function CardanoSession() {
 
     const [ready, setReady] = useState(false)
     const [available, setAvailable] = useState(false)
-    const [capabilities, setCapabilities] = useState({ queue: false, signing: false })
+    const [capabilities, setCapabilities] = useState({ queue: false, signing: false, registry: false })
 
     const [busy, setBusy] = useState(false)
     const [message, setMessage] = useState('')
@@ -131,12 +132,12 @@ export function CardanoSession() {
     }, [])
 
     useEffect(() => {
-        setCapabilities({ queue: false, signing: false })
+        setCapabilities({ queue: false, signing: false, registry: false })
         if (!user) return
         let active = true
-        void stagingApi<{ operationQueue: boolean; frontendSigning: boolean }>('/cardano/capabilities')
+        void stagingApi<{ operationQueue: boolean; frontendSigning: boolean; registryActions: boolean }>('/cardano/capabilities')
             .then(result => {
-                if (active) setCapabilities({ queue: result.operationQueue === true, signing: result.frontendSigning === true })
+                if (active) setCapabilities({ queue: result.operationQueue === true, signing: result.frontendSigning === true, registry: result.registryActions === true })
             }).catch(() => { /* Fail closed if the server cannot advertise capabilities. */ })
         return () => { active = false }
     }, [user])
@@ -331,7 +332,7 @@ export function CardanoSession() {
                             treasurer: 'Treasury funding and final transaction authorization',
                             recipient: 'Authorized report access'
                         }[user.role]}</p>
-                        <p className="practice-note">Evidence inbox, report editing, Registry actions and live submission are not connected to this workspace yet.</p>
+                        <p className="practice-note">Staging role workspace. Only server-authorized capabilities are available; live submission remains disabled.</p>
                         <p className="mono">{user.user}</p>
 
                         <p>
@@ -394,6 +395,10 @@ export function CardanoSession() {
 
                         <hr />
 
+                        {grant && (
+                            <CardanoRoleWorkspace key={grant.verifiedAt} api={stagingApi} user={user}
+                                disabled={busy} registryActions={capabilities.registry}/>
+                        )}
                         {grant && (
                             <CardanoOperationReview
                                 key={grant.verifiedAt}

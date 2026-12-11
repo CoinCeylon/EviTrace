@@ -701,3 +701,74 @@ test("permit report issuance only after finalization", async t => {
         true
     );
 });
+
+
+import { createWorkspaceApi } from "./blockchain/workspace-api.mjs";
+import { createCardanoApi } from "./blockchain/cardano-api.mjs";
+
+async function workspaceFixture(t) {
+    const f = await examinationFixture(t);
+    const people = [
+        {userId:"EXAM-01",role:"examiner",paymentKeyHash:examinerKey},
+        {userId:"EXAM-02",role:"examiner",paymentKeyHash:"a1".repeat(28)},
+        {userId:"OFFICER-01",role:"officer",paymentKeyHash:officer},
+        {userId:"ADMIN-01",role:"admin",paymentKeyHash:"a2".repeat(28)},
+        {userId:"TREASURER-01",role:"treasurer",paymentKeyHash:"a3".repeat(28)},
+        {userId:"SUPERVISOR-01",role:"supervisor",paymentKeyHash:"a4".repeat(28)}
+    ];
+    f.db.exec("CREATE TABLE gad_cardano_accounts(user_id TEXT PRIMARY KEY, role TEXT, active INTEGER)");
+    const insert=f.db.prepare("INSERT INTO gad_cardano_accounts VALUES (?,?,1)");
+    for(const person of people) insert.run(person.userId,person.role);
+    const session = userId => ({userId,sessionId:"session-"+userId});
+    const walletAuthorization={issue:async()=>{},verify:async()=>{},requireVerified:async s=>{
+        const person=people.find(p=>p.userId===s.userId);
+        if(!person)throw new Error("Unknown session");return person;
+    }};
+    const workspaceApi=createWorkspaceApi({db:f.db,walletAuthorization,receipts:f.receipts,examinations:f.examinations,
+        bindings:people,registryWorkflow:{current:()=>null}});
+    return {...f,workspaceApi,session,walletAuthorization};
+}
+
+test("Workspace hides another examiner's assigned records",async t=>{
+    const f=await workspaceFixture(t);f.finalizeAssignment();
+    const mine=await f.workspaceApi.getWorkspace(f.session("EXAM-01"));
+    assert.equal(mine.examinations.length,1);assert.equal(mine.examinations[0].canStart,true);
+    assert.equal(mine.examinations[0].reportRelease,"BLOCKED_MIDNIGHT_UNAVAILABLE");
+    assert.deepEqual((await f.workspaceApi.getWorkspace(f.session("EXAM-02"))).examinations,[]);
+});
+test("Workspace exposes receipt metadata only to officer and account metadata to admin",async t=>{
+    const f=await workspaceFixture(t);
+    const a=await f.workspaceApi.getWorkspace(f.session("ADMIN-01"));assert.equal(a.accounts.length,6);assert.equal(a.transfers.length,0);
+    const o=await f.workspaceApi.getWorkspace(f.session("OFFICER-01"));assert.equal(o.transfers.length,1);assert.equal(o.accounts.length,0);
+    const treasury=await f.workspaceApi.getWorkspace(f.session("TREASURER-01"));assert.equal(treasury.transfers.length,0);assert.equal(treasury.examinations.length,0);
+    assert.equal((await f.workspaceApi.getWorkspace(f.session("SUPERVISOR-01"))).registry.status,"NOT_ACTIVE_FINALIZED_SUPERVISOR");
+});
+test("Workspace enforces finalized assignment and assigned examiner for real examination actions",async t=>{
+    const f=await workspaceFixture(t);f.requestAssignment();
+    await assert.rejects(f.workspaceApi.changeExamination(f.session("EXAM-01"),"TR-001","start"),{status:409});
+    f.saveOperation(f.assignment);f.examinations.applyConfirmed("OP-ASSIGN");f.assignment.status="APPLIED";f.saveOperation(f.assignment);
+    await assert.rejects(f.workspaceApi.changeExamination(f.session("EXAM-02"),"TR-001","start"),{status:404});
+    await assert.rejects(f.workspaceApi.changeExamination(f.session("OFFICER-01"),"TR-001","start"),{status:403});
+    assert.equal((await f.workspaceApi.changeExamination(f.session("EXAM-01"),"TR-001","start")).status,"EXAMINATION_IN_PROGRESS");
+    assert.equal((await f.workspaceApi.changeExamination(f.session("EXAM-01"),"TR-001","complete")).status,"EXAMINATION_COMPLETED");
+    await assert.rejects(f.workspaceApi.changeExamination(f.session("EXAM-01"),"TR-001","complete"),{status:409});
+});
+test("Workspace rejects inactive accounts",async t=>{
+    const f=await workspaceFixture(t);f.db.prepare("UPDATE gad_cardano_accounts SET active=0 WHERE user_id=?").run("EXAM-01");
+    await assert.rejects(f.workspaceApi.getWorkspace(f.session("EXAM-01")),{status:403});
+});
+test("Workspace HTTP authenticates and rejects cross-origin or client-selected identity",async t=>{
+    const f=await workspaceFixture(t);f.finalizeAssignment();
+    const origin="http://localhost:5173";
+    const app=createCardanoApi({walletAuthorization:f.walletAuthorization,workspaceApi:f.workspaceApi,allowedOrigin:origin,
+        authenticate:async req=>req.headers.cookie==="test=examiner"?f.session("EXAM-01"):null});
+    await new Promise(resolve=>app.server.listen(0,"127.0.0.1",resolve));t.after(()=>app.close());
+    const base="http://127.0.0.1:"+app.server.address().port+"/api/v1/cardano";
+    const headers={Cookie:"test=examiner",Origin:origin,"Content-Type":"application/json"};
+    assert.equal((await fetch(base+"/workspace")).status,401);
+    const response=await fetch(base+"/workspace",{headers});assert.equal(response.status,200);assert.equal((await response.json()).examinations.length,1);
+    const path=base+"/examinations/TR-001/start";
+    assert.equal((await fetch(path,{method:"POST",headers:{...headers,Origin:"http://example.invalid"},body:"{}"})).status,403);
+    assert.equal((await fetch(path,{method:"POST",headers,body:JSON.stringify({examinerKeyHash:"fake"})})).status,400);
+    assert.equal((await fetch(path,{method:"POST",headers,body:"{}"})).status,200);
+});
