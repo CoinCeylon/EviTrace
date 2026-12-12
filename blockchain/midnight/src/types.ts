@@ -60,3 +60,42 @@ export interface CredentialRegistrySnapshot {
     depth: number;
     entries: CredentialRegistryEntry[];
 }
+
+// Private state available during contract administration.
+
+export interface AdministratorPrivateState {
+    kind: "administrator";
+
+    administratorSecret: Uint8Array;
+}
+
+
+// Private state available during actor authorization.
+
+export interface ActorPrivateState {
+    kind: "actor";
+
+    credential: AuthorizationCredential;
+
+    membershipPath: MerkleMembershipPath;
+}
+
+
+// Private state used by the Midnight contract.
+
+export type AuthorizationPrivateState =
+    | AdministratorPrivateState
+    | ActorPrivateState;
+
+
+// Wallet-independent network configuration.
+
+export interface MidnightNetworkConfig {
+    networkId: string;
+
+    indexerUrl: string;
+
+    indexerWebSocketUrl: string;
+
+    proofServerUrl: string;
+}
