@@ -16,7 +16,7 @@ import CompactStandardLibrary;
 // 0 = Register Evidence
 // 1 = Initiate Transfer
 // 2 = Accept Transfer
-// 3 = Assign Examiner 
+// 3 = Assign Examiner
 // 4 = Record Report
 
 // Credential commitment structure.
@@ -44,7 +44,9 @@ struct AuthorizationData {
 // Public authorization registry
 export ledger administratorCommitment: Bytes<32>;
 
-export ledger authorizedCredentials: Set<Bytes<32>>;
+export ledger credentialRoot: MerkleTreeDigest;
+
+export ledger credentialRegistryVersion: Counter;
 
 export ledger initiatedOperations: Set<Bytes<32>>;
 
@@ -59,13 +61,17 @@ witness actorSecret(): Bytes<32>;
 
 witness actorPaymentKeyHash(): Bytes<28>;
 
+witness actorMerklePath(): MerkleTreePath<8, Bytes<32>>;
+
 // Initiate the contract administrator
-constructor() {
+constructor(initialCredentialRoot: MerkleTreeDigest) {
     administratorCommitment = disclose(
         persistentHash<Bytes<32>>(
             administratorSecret()
         )
     );
+
+    credentialRoot = disclose(initialCredentialRoot);
 }
 
 // Verify administrator privileges
@@ -101,7 +107,7 @@ circuit assertValidRole(
     }
 }
 
-// Derive an actor credential commitment 
+// Derive an actor credential commitment
 export circuit deriveCredentialCommitment(
     secret: Bytes<32>,
     paymentKeyHash: Bytes<28>,
@@ -118,38 +124,23 @@ export circuit deriveCredentialCommitment(
     );
 }
 
-// Register an authorized credential
-export circuit registerCredential(
-    credentialCommitment: Bytes<32>
+// Update the active credential registry root.
+// Only the trusted administrator may modify it.
+
+export circuit updateCredentialRoot(
+    newRoot: MerkleTreeDigest
 ): [] {
+
     assertAdministrator();
+
     assert(
-        !authorizedCredentials.member(
-            disclose(credentialCommitment)
-        ),
-        "Credential already registered"
+        newRoot != credentialRoot,
+        "Credential root has not changed"
     );
 
-    authorizedCredentials.insert(
-        disclose(credentialCommitment)
-    );
-}
+    credentialRoot = disclose(newRoot);
 
-// Revoke an existing credential 
-export circuit revokeCredential(
-    credentialCommitment: Bytes<32>
-): [] {
-    assertAdministrator();
-    assert(
-        authorizedCredentials.member(
-            disclose(credentialCommitment)
-        ),
-        "Credential not registered"
-    );
-
-    authorizedCredentials.remove(
-        disclose(credentialCommitment)
-    );
+    credentialRegistryVersion.increment(1);
 }
 
 // Validate institutional operation permissions
@@ -200,25 +191,40 @@ export circuit deriveOperationId(
     );
 }
 
-// Verify possession of an active credential 
+// Verify active credential membership without
+// disclosing the credential commitment.
+
 circuit assertCredential(
     secret: Bytes<32>,
     paymentKeyHash: Bytes<28>,
     institutionId: Uint<8>,
     role: Uint<8>
 ): [] {
+
     assertValidRole(institutionId, role);
-    const commitment = deriveCredentialCommitment(
-        secret,
-        paymentKeyHash,
-        institutionId,
-        role
-    );
+
+    const commitment =
+        deriveCredentialCommitment(
+            secret,
+            paymentKeyHash,
+            institutionId,
+            role
+        );
+
+    const membershipPath = actorMerklePath();
 
     assert(
-        authorizedCredentials.member(
-            disclose(commitment)
-        ),
+        membershipPath.leaf == commitment,
+        "Credential does not match Merkle leaf"
+    );
+
+    const computedRoot =
+        merkleTreePathRoot<8, Bytes<32>>(
+            membershipPath
+        );
+
+    assert(
+        computedRoot == credentialRoot,
         "Unauthorized credential"
     );
 }
@@ -233,7 +239,7 @@ circuit deriveAuthorizationId(
         AuthorizationData {
             secret: secret,
             operationId: operationId,
-            role: role 
+            role: role
         }
     );
 }

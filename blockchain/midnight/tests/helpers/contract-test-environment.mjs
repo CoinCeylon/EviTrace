@@ -12,58 +12,51 @@ import {
     pureCircuits,
 } from "../../contracts/managed/private-authorization/contract/index.js";
 
-
-// Institution identifiers.
-
-export const Institution = Object.freeze({
-    POLICE_A: 0n,
-    POLICE_B: 1n,
-    GAD: 2n,
-});
-
-
-// Role identifiers.
-
-export const Role = Object.freeze({
-    OFFICER: 0n,
-    SUPERVISOR: 1n,
-    EXAMINER: 2n,
-});
+import {
+    CredentialRegistry,
+    Institution,
+    Role,
+    Operation,
+    MERKLE_TREE_DEPTH,
+} from "../../dist/index.js";
 
 
-// Operation identifiers.
+export {
+    Institution,
+    Role,
+    Operation,
+};
 
-export const Operation = Object.freeze({
-    REGISTER_EVIDENCE: 0n,
-    INITIATE_TRANSFER: 1n,
-    ACCEPT_TRANSFER: 2n,
-    ASSIGN_EXAMINER: 3n,
-    RECORD_REPORT: 4n,
-});
-
-
-// Generate temporary random bytes.
 
 export function generateBytes(length = 32) {
-    return new Uint8Array(randomBytes(length));
+
+    return new Uint8Array(
+        randomBytes(length)
+    );
 }
 
 
-// Create a temporary authorization credential.
+export function createCredential(
+    institutionId,
+    role
+) {
 
-export function createCredential(institutionId, role) {
     return {
         secret: generateBytes(32),
+
         paymentKeyHash: generateBytes(28),
+
         institutionId,
+
         role,
     };
 }
 
 
-// Generate the Compact-compatible credential commitment.
+export function getCredentialCommitment(
+    credential
+) {
 
-export function getCredentialCommitment(credential) {
     return pureCircuits.deriveCredentialCommitment(
         credential.secret,
         credential.paymentKeyHash,
@@ -73,13 +66,12 @@ export function getCredentialCommitment(credential) {
 }
 
 
-// Generate the Compact-compatible operation ID.
-
 export function getOperationId(
     operationCommitment,
     institutionId,
     operationType
 ) {
+
     return pureCircuits.deriveOperationId(
         operationCommitment,
         institutionId,
@@ -88,33 +80,73 @@ export function getOperationId(
 }
 
 
+// Test-only invalid membership path.
+// Allows negative tests to reach the Compact circuit.
+
+function createInvalidMembershipPath(actor) {
+
+    return {
+        leaf: getCredentialCommitment(actor),
+
+        path: Array.from(
+            { length: MERKLE_TREE_DEPTH },
+
+            () => ({
+                sibling: {
+                    field: 0n,
+                },
+
+                goes_left: true,
+            })
+        ),
+    };
+}
+
+
 // Private witness implementations.
 
 const witnesses = {
+
     administratorSecret(context) {
+
         return [
             context.privateState,
+
             context.privateState.administratorSecret,
         ];
     },
 
+
     actorSecret(context) {
+
         return [
             context.privateState,
+
             context.privateState.actor.secret,
         ];
     },
 
+
     actorPaymentKeyHash(context) {
+
         return [
             context.privateState,
+
             context.privateState.actor.paymentKeyHash,
+        ];
+    },
+
+
+    actorMerklePath(context) {
+
+        return [
+            context.privateState,
+
+            context.privateState.membershipPath,
         ];
     },
 };
 
-
-// Local contract execution environment.
 
 export class ContractTestEnvironment {
 
@@ -122,14 +154,18 @@ export class ContractTestEnvironment {
 
         this.contract = new Contract(witnesses);
 
-        this.contractAddress = sampleContractAddress();
+        this.registry = new CredentialRegistry();
 
-        // Dummy public key for local simulation only.
+        this.contractAddress =
+            sampleContractAddress();
+
         this.coinPublicKey = "0".repeat(64);
 
-        this.administratorSecret = generateBytes(32);
+        this.administratorSecret =
+            generateBytes(32);
 
-        this.invalidAdministratorSecret = generateBytes(32);
+        this.invalidAdministratorSecret =
+            generateBytes(32);
 
         this.actors = {
 
@@ -176,61 +212,102 @@ export class ContractTestEnvironment {
     }
 
 
-    // Construct private state for the current caller.
+    // Obtain the current path for an actor.
 
-    createPrivateState(actor, administratorSecret) {
+    getMembershipPath(actor) {
+
+        return this.registry.getMembershipPath(
+            getCredentialCommitment(actor)
+        );
+    }
+
+
+    // Prepare private witnesses for local simulation.
+
+    createPrivateState(
+        actor,
+        administratorSecret,
+        membershipPath
+    ) {
+
+        const selectedActor =
+            actor ?? this.actors.unauthorizedActor;
+
+        const commitment =
+            getCredentialCommitment(selectedActor);
+
+        const selectedPath =
+            membershipPath ??
+            (
+                this.registry.hasCredential(commitment)
+
+                    ? this.registry.getMembershipPath(
+                        commitment
+                    )
+
+                    : createInvalidMembershipPath(
+                        selectedActor
+                    )
+            );
+
         return {
-            administratorSecret:
-                administratorSecret ?? this.administratorSecret,
 
-            actor:
-                actor ?? this.actors.unauthorizedActor,
+            administratorSecret:
+                administratorSecret ??
+                this.administratorSecret,
+
+            actor: selectedActor,
+
+            membershipPath: selectedPath,
         };
     }
 
 
-    // Initialize the contract state.
-
     async initialize() {
 
-        const privateState = this.createPrivateState();
-
         const context = createConstructorContext(
-            privateState,
+            this.createPrivateState(),
+
             this.coinPublicKey
         );
 
-        const result = await this.contract.initialState(
-            context
-        );
+        const result =
+            await this.contract.initialState(
+                context,
 
-        this.contractState = result.currentContractState;
+                this.registry.getRoot()
+            );
+
+        this.contractState =
+            result.currentContractState;
 
         return this;
     }
 
 
-    // Create a fresh execution context for each circuit.
-
     async execute(
         circuitName,
         args,
         actor,
-        administratorSecret
+        administratorSecret,
+        membershipPath
     ) {
 
         const context = createCircuitContext({
+
             circuitId: circuitName,
 
             contractAddress: this.contractAddress,
 
-            coinPublicKeyOrZswapState: this.coinPublicKey,
+            coinPublicKeyOrZswapState:
+                this.coinPublicKey,
 
             contractState: this.contractState,
 
             privateState: this.createPrivateState(
                 actor,
-                administratorSecret
+                administratorSecret,
+                membershipPath
             ),
         });
 
@@ -240,103 +317,162 @@ export class ContractTestEnvironment {
                 ...args
             );
 
-        // Persist the state only after successful execution.
-
         this.contractState =
-            result.context.callContext.currentQueryContext.state;
+            result.context.callContext
+                .currentQueryContext.state;
 
         return result;
     }
 
 
-    // Retrieve the current decoded public ledger.
-
     getLedger() {
+
         return ledger(
-            this.contractState.data ?? this.contractState
+            this.contractState.data ??
+            this.contractState
         );
     }
 
 
-    // Register an actor credential.
+    // Publish a new root to the contract.
+
+    async updateRoot(
+        root,
+        administratorSecret = this.administratorSecret
+    ) {
+
+        return this.execute(
+            "updateCredentialRoot",
+
+            [root],
+
+            undefined,
+
+            administratorSecret
+        );
+    }
+
+
+    // Register a credential and publish its new root.
 
     async register(
         actor,
+
         administratorSecret = this.administratorSecret
     ) {
 
-        return this.execute(
-            "registerCredential",
-            [getCredentialCommitment(actor)],
-            actor,
+        const candidate =
+            CredentialRegistry.restoreRegistry(
+                this.registry.exportRegistry()
+            );
+
+        candidate.registerCredential(
+            getCredentialCommitment(actor)
+        );
+
+        const result = await this.updateRoot(
+            candidate.getRoot(),
+
             administratorSecret
         );
+
+        // Apply the off-chain change only on success.
+
+        this.registry = candidate;
+
+        return result;
     }
 
 
-    // Revoke an actor credential.
+    // Revoke a credential and publish its new root.
 
     async revoke(
         actor,
+
         administratorSecret = this.administratorSecret
     ) {
 
-        return this.execute(
-            "revokeCredential",
-            [getCredentialCommitment(actor)],
-            actor,
+        const candidate =
+            CredentialRegistry.restoreRegistry(
+                this.registry.exportRegistry()
+            );
+
+        candidate.revokeCredential(
+            getCredentialCommitment(actor)
+        );
+
+        const result = await this.updateRoot(
+            candidate.getRoot(),
+
             administratorSecret
         );
+
+        this.registry = candidate;
+
+        return result;
     }
 
-
-    // Execute operation initiation.
 
     async initiate(
         actor,
         operationCommitment,
         institutionId,
-        operationType
+        operationType,
+        membershipPath
     ) {
 
         return this.execute(
+
             "proveInitiation",
+
             [
                 operationCommitment,
                 institutionId,
                 operationType,
             ],
-            actor
+
+            actor,
+
+            undefined,
+
+            membershipPath
         );
     }
 
-
-    // Execute supervisor approval.
 
     async approve(
         actor,
         operationCommitment,
         institutionId,
-        operationType
+        operationType,
+        membershipPath
     ) {
 
         return this.execute(
+
             "proveApproval",
+
             [
                 operationCommitment,
                 institutionId,
                 operationType,
             ],
-            actor
+
+            actor,
+
+            undefined,
+
+            membershipPath
         );
     }
 
 
-    // Register all valid test credentials.
-
     async registerAllActors() {
 
-        for (const [name, actor] of Object.entries(this.actors)) {
+        for (
+            const [name, actor]
+            of Object.entries(this.actors)
+        ) {
 
             if (name === "unauthorizedActor") {
                 continue;
@@ -350,17 +486,17 @@ export class ContractTestEnvironment {
 }
 
 
-// Create an initialized and optionally populated test environment.
-
 export async function createTestEnvironment(
     registerActors = true
 ) {
 
-    const environment = new ContractTestEnvironment();
+    const environment =
+        new ContractTestEnvironment();
 
     await environment.initialize();
 
     if (registerActors) {
+
         await environment.registerAllActors();
     }
 

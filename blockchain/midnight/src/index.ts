@@ -1,4 +1,3 @@
-// EviTrace Midnight development environment.
-// Contract integration will be implemented in later milestones.
+export * from "./types.js";
 
-export {};
+export * from "./credential-registry.js";

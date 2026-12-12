@@ -28,7 +28,17 @@ test("T01: Initialize contract administrator", async () => {
     );
 
     assert.equal(
-        state.authorizedCredentials.size(),
+        env.registry.size,
+            0
+    );
+
+    assert.deepEqual(
+        state.credentialRoot,
+        env.registry.getRoot()
+    );
+
+    assert.equal(
+        state.credentialRegistryVersion,
         0n
     );
 
@@ -55,10 +65,20 @@ test("T02: Administrator registers credential", async () => {
     await env.register(actor);
 
     assert.equal(
-        env.getLedger().authorizedCredentials.member(
+        env.registry.hasCredential(
             getCredentialCommitment(actor)
         ),
         true
+    );
+
+    assert.deepEqual(
+        env.getLedger().credentialRoot,
+        env.registry.getRoot()
+    );
+
+    assert.equal(
+        env.getLedger().credentialRegistryVersion,
+        1n
     );
 });
 
@@ -172,7 +192,7 @@ test("T07: Reject unregistered actor", async () => {
             Institution.POLICE_A,
             Operation.REGISTER_EVIDENCE
         ),
-        /Unauthorized credential/
+        /Unauthorized credential|Credential does not match Merkle leaf/
     );
 });
 
@@ -192,7 +212,7 @@ test("T08: Reject revoked actor", async () => {
             Institution.POLICE_A,
             Operation.REGISTER_EVIDENCE
         ),
-        /Unauthorized credential/
+        /Unauthorized credential|Credential does not match Merkle leaf/
     );
 });
 
@@ -219,7 +239,7 @@ test("T09: Reject Officer acting as Supervisor", async () => {
             Institution.POLICE_A,
             Operation.REGISTER_EVIDENCE
         ),
-        /Unauthorized credential/
+        /Unauthorized credential|Credential does not match Merkle leaf/
     );
 });
 
@@ -264,7 +284,7 @@ test("T11: Reject Supervisor from another institution", async () => {
             Institution.POLICE_A,
             Operation.INITIATE_TRANSFER
         ),
-        /Unauthorized credential/
+        /Unauthorized credential|Credential does not match Merkle leaf/
     );
 });
 
@@ -476,7 +496,7 @@ test("T20: Reject GAD Officer recording report", async () => {
             Institution.GAD,
             Operation.RECORD_REPORT
         ),
-        /Unauthorized credential/
+        /Unauthorized credential|Credential does not match Merkle leaf/
     );
 });
 
@@ -535,7 +555,7 @@ test("T23: Reject incorrect credential secret", async () => {
             Institution.POLICE_A,
             Operation.REGISTER_EVIDENCE
         ),
-        /Unauthorized credential/
+        /Unauthorized credential|Credential does not match Merkle leaf/
     );
 });
 
@@ -558,7 +578,7 @@ test("T24: Reject incorrect payment key hash", async () => {
             Institution.POLICE_A,
             Operation.REGISTER_EVIDENCE
         ),
-        /Unauthorized credential/
+        /Unauthorized credential|Credential does not match Merkle leaf/
     );
 });
 
@@ -574,15 +594,25 @@ test("T25: Administrator revokes credential", async () => {
     await env.revoke(actor);
 
     assert.equal(
-        env.getLedger().authorizedCredentials.member(
+        env.registry.hasCredential(
             getCredentialCommitment(actor)
         ),
         false
     );
 
     assert.equal(
-        env.getLedger().authorizedCredentials.size(),
-        6n
+        env.registry.size,
+        6
+    );
+
+    assert.deepEqual(
+        env.getLedger().credentialRoot,
+        env.registry.getRoot()
+    );
+
+    assert.equal(
+        env.getLedger().credentialRegistryVersion,
+        8n
     );
 });
 
@@ -678,7 +708,17 @@ test("T28: Verify complete operation authorization state", async () => {
     );
 
     assert.equal(
-        state.authorizedCredentials.size(),
+        env.registry.size,
+        7
+    );
+
+    assert.deepEqual(
+        state.credentialRoot,
+        env.registry.getRoot()
+    );
+
+    assert.equal(
+        state.credentialRegistryVersion,
         7n
     );
 });
