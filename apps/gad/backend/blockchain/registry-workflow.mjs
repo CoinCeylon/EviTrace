@@ -65,6 +65,7 @@ export function createRegistryWorkflow({
         const row = db.prepare(`
             SELECT record
             FROM gad_registry_requests
+            WHERE json_extract(record, '$.status') != 'EXPIRED'
             ORDER BY sequence DESC
             LIMIT 1
         `).get();
@@ -386,7 +387,40 @@ export function createRegistryWorkflow({
         });
     }
 
+    // Only retire a request after the transaction store has atomically
+    // established expiry and released its reservations. Keep audit history.
+    function retireExpired(operationId) {
+        return atomic(() => {
+            const request = get(operationId);
+            const record = operation(operationId);
+            const proof = record?.expiryProof;
+            requireThat(
+                request && matches(request, record) &&
+                record.status === "EXPIRED" &&
+                proof?.network === "preprod" &&
+                proof.transactionId === record.expectedTxId &&
+                validHash(proof.blockHash, 64) &&
+                Number.isSafeInteger(proof.slot) &&
+                Number.isSafeInteger(proof.expirySlot) &&
+                proof.slot > proof.expirySlot &&
+                typeof record.reservationsReleasedAt === "string" &&
+                !db.prepare("SELECT 1 FROM gad_utxo_reservations WHERE operation_id = ?").get(operationId),
+                "Verified transaction expiry and released reservations required"
+            );
+            if (request.status === "EXPIRED") return request;
+            requireThat(request.status === "PENDING" &&
+                head()?.operationId === operationId,
+                "Only the latest pending Registry request can be retired");
+            const updated = {...request, status: "EXPIRED", expiryProof: proof,
+                expiredAt: record.expiredAt};
+            db.prepare("UPDATE gad_registry_requests SET record = ? WHERE operation_id = ?")
+                .run(JSON.stringify(updated), operationId);
+            return updated;
+        });
+    }
+
     return Object.freeze({
+        retireExpired,
         get,
         history,
         current,

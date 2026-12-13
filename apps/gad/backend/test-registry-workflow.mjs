@@ -1084,3 +1084,30 @@ test("reject retry when application authorization was revoked", async t => {
         2
     );
 });
+
+
+test("retire only proven expired Registry initialization and preserve its history", async t => {
+    const f = await fixture(t);
+    f.request();
+    const record = f.makeRecord();
+    record.status = "READY_FOR_SUBMISSION";
+    f.save(record);
+    assert.throws(() => f.registry.retireExpired("REG-001"), /Verified transaction expiry/);
+    record.status = "EXPIRED";
+    record.expiryProof = {network: "preprod", transactionId: record.expectedTxId,
+        blockHash: "aa".repeat(32), slot: 200, expirySlot: 100};
+    record.expiredAt = "2026-12-13T00:00:00Z";
+    record.reservationsReleasedAt = record.expiredAt;
+    f.save(record);
+    f.db.prepare("INSERT INTO gad_utxo_reservations VALUES (?, ?, ?, ?, ?)")
+        .run(seed.transactionId, 0, "REG-001", "registry-seed", record.expiredAt);
+    assert.throws(() => f.registry.retireExpired("REG-001"), /Verified transaction expiry/);
+    f.db.prepare("DELETE FROM gad_utxo_reservations WHERE operation_id = ?").run("REG-001");
+    assert.equal(f.registry.retireExpired("REG-001").status, "EXPIRED");
+    assert.equal(f.registry.retireExpired("REG-001").status, "EXPIRED");
+    assert.equal(f.registry.current(), null);
+    await f.transactions.createDraft({operationId: "REG-003", operationType: "INITIALIZE_REGISTRY", subjectId: "GAD"});
+    assert.equal(f.request({operationId: "REG-003"}).status, "PENDING");
+    assert.deepEqual(f.registry.history().map(r => r.status), ["EXPIRED", "PENDING"]);
+    assert.equal((await f.transactions.get("REG-001")).status, "EXPIRED");
+});
