@@ -18,6 +18,7 @@ export function attachStagingFrontend({
     server,
     directory,
     allowedOrigin,
+    peerHandler,
     integrationHandler
 }) {
     const origin = new URL(allowedOrigin);
@@ -88,6 +89,11 @@ export function attachStagingFrontend({
             return res.end("Invalid request URL");
         }
 
+        if (pathname.startsWith("/api/inter-institution/") || pathname.startsWith("/api/oversight/")) {
+            if (peerHandler) return peerHandler(req,res);
+            res.writeHead(404);
+            return res.end();
+        }
         if (pathname.startsWith("/integration/v1/") && typeof integrationHandler === "function") {
             return integrationHandler(req,res);
         }

@@ -1,3 +1,4 @@
+import {createPeerHandler,policeClient,dispatch} from './blockchain/peer-bridge.mjs';
 import {readFileSync,lstatSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
@@ -34,7 +35,8 @@ try{
     need(persistent.confidentialApi,'Confidential storage unavailable');
     const port=Number(process.env.PORT||10000);
     need(Number.isSafeInteger(port)&&port>=1024&&port<=65535,'Invalid service port');
-    let transport;
+    let transport, peerHandler, push, getPackage;
+    const operator=Object.freeze({});
     if(process.env.GAD_ENABLE_POLICE_B_TRANSPORT==='1'){
         need(process.env.GAD_POLICE_B_PROTOCOL_APPROVED==='1'&&process.env.GAD_REPORT_COMMITMENT_APPROVED==='1','Team protocol and commitment approval required');
         const projectId=process.env.BLOCKFROST_PROJECT_ID;
@@ -52,7 +54,7 @@ try{
         const receiver=createPoliceBHandoffReceiver({persistent,deployment,readCurrentEvidence:unit=>fetchEvidenceState(provider,deployment,sdk.fromAssetUnit(unit)),observeTransaction:observer.observeTransaction,minimumConfirmations:min,secret,approvedProtocol:true,approvedSharedDeployment:true});
         const allowReport=id=>scope.has(id)&&persistent.hasVerifiedPoliceBIngress(id);
         const release=persistent.createReportRelease({policy:'CARDANO_ONLY',cardanoOnlyApproved:true,treasuryKeyHash:gad.institution.treasury,
-            authorizeRelease:(session,request)=>transport?.isSender(session)===true&&allowReport(request.transferId),
+            authorizeRelease:(session,request)=>(session===operator||transport?.isSender(session)===true)&&allowReport(request.transferId),
             async verifySignatures(record){
                 if(typeof record.signedTx!=='string'||typeof record.unsignedTx!=='string')return false;
                 const status=await sdk.verifyRequiredSignatures(record.signedTx);
@@ -69,13 +71,27 @@ try{
                 }catch{return false;}
             }});
         transport=createInstitutionHttp({receiver,outbox:persistent.notificationOutbox,release,secret,approvedProtocol:true,allowReport,hasIngress:persistent.hasVerifiedPoliceBIngress});
+        getPackage=id=>release.getPackage(operator,id);
         secret.fill(0);
     }
+    if(process.env.GAD_ENABLE_PEER_BRIDGE==='1'){
+        const store=persistent.openPeerStore();
+        const key=process.env.INTER_INSTITUTION_API_KEY;
+        peerHandler=createPeerHandler({store,peerKey:key,oversightKey:process.env.OVERSIGHT_API_KEY,
+            scope:(process.env.GAD_AUDIT_TRANSFER_IDS||'').split(',').filter(Boolean)});
+        if(process.env.GAD_PUSH_ONCE){
+            const [kind,id,...extra]=process.env.GAD_PUSH_ONCE.split('/');
+            need(transport&&extra.length===0&&id&&['receipt','report'].includes(kind),'Invalid push configuration');
+            const client=policeClient({origin:process.env.POLICE_B_API_URL,key});
+            push=()=>dispatch({id,kind,store,client,outbox:persistent.notificationOutbox,getPackage});
+        }
+    }
     app=await createGad({mode:'cardano-staging',cardanoRuntime:persistent.runtime});
-    attachStagingFrontend({server:app.server,directory:fileURLToPath(new URL('../frontend/dist/',import.meta.url)),allowedOrigin:origin,integrationHandler:transport?.handler});
+    attachStagingFrontend({server:app.server,directory:fileURLToPath(new URL('../frontend/dist/',import.meta.url)),allowedOrigin:origin,peerHandler,integrationHandler:transport?.handler});
     app.server.requestTimeout=30000;app.server.headersTimeout=15000;app.server.maxHeadersCount=64;
     await new Promise((resolve,reject)=>{app.server.once('error',reject);app.server.listen(port,'0.0.0.0',resolve);});
     console.log('Cardano-only GAD hosted staging; operational signing/submission disabled; institutional transport '+(transport?'configured':'disabled'));
+    if(push)push().then(state=>console.log('Peer dispatch',state)).catch(()=>console.error('Peer dispatch incomplete. Reconcile with Police B before retrying.'));
     let closing=false;async function stop(){if(closing)return;closing=true;try{await app.close();}finally{persistent.close();}}
     process.once('SIGTERM',stop);process.once('SIGINT',stop);
 }catch{if(app)await app.close();if(persistent)persistent.close();console.error('Hosted GAD startup blocked. Check approved configuration, private files, SDK build and service settings locally.');process.exitCode=1;}

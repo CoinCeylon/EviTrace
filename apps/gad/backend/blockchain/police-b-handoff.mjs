@@ -82,7 +82,7 @@ export function createPoliceBHandoffReceiver({persistent,deployment,readCurrentE
             verifyManifest:(candidate,datum)=>isDeepStrictEqual(candidate,envelope)&&Object.entries(commitments).every(([k,v])=>datum?.[k]===v)});
         // The capability is per-call, never accepted from a remote request.
         const sender=Object.freeze({});
-        const ingress=persistent.createIngress({authenticateSender:ctx=>ctx===sender?'police-b':null,verifyLedger});
+        const ingress=persistent.createIngress({verifiedEvidenceId:JSON.parse(raw.toString("utf8")).openings.evidence.payload.evidence_id,authenticateSender:ctx=>ctx===sender?'police-b':null,verifyLedger});
         return ingress.receive(sender,envelope);
     }});
 }

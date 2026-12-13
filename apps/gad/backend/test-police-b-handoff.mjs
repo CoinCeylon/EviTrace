@@ -39,6 +39,7 @@ test('Authenticated handoff verifies three openings, creates encrypted receipt a
   assert.equal(f.db.prepare('SELECT count(*) AS n FROM gad_cardano_receipts').get().n,1);
   assert.equal(f.records.latest('EVT-TEST','ingress').envelope.expectedSeal,'SEAL-TEST');
   assert.equal(f.records.latest('EVT-TEST','ingress').version,1);
+  assert.equal(f.records.latest('EVT-TEST','ingress').verifiedEvidenceId,'EV-TEST');
   const row=f.db.prepare('SELECT ciphertext FROM gad_confidential_records').get();
   assert.ok(!Buffer.from(row.ciphertext).includes(Buffer.from('SEAL-TEST')));
 });

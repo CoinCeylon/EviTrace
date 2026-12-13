@@ -1,3 +1,4 @@
+import {createPeerStore} from './peer-bridge.mjs';
 import { createLifecycleService } from "./lifecycle-service.mjs";
 import { createNotificationOutbox } from "./notification-outbox.mjs";
 import { createReportReleaseService } from "./report-release-service.mjs";
@@ -412,9 +413,9 @@ export function openPersistentStaging({
             requireIdentity:workspaceApi.requireIdentity,receipts,examinations,registryWorkflow,releasePolicy
         }) : null;
         const evidenceDraftApi = confidentialApi ? createEvidenceDraftApi({db,records:privateRecords,receipts,examinations,transactions,confidentialApi,requireIdentity:workspaceApi.requireIdentity,bindings}) : null;
-        function createIngress({authenticateSender,verifyLedger}) {
+        function createIngress({authenticateSender,verifyLedger,verifiedEvidenceId}) {
             if (!privateRecords) throw new Error("Confidential storage required");
-            return createVerifiedIngress({db,records:privateRecords,receipts,authenticateSender,verifyLedger});
+            return createVerifiedIngress({db,records:privateRecords,receipts,authenticateSender,verifyLedger,verifiedEvidenceId});
         }
         const notificationOutbox = createNotificationOutbox({db,receipts,clock});
         function createLifecycle(options) {
@@ -426,6 +427,7 @@ export function openPersistentStaging({
         }
         confidentialKey?.fill(0);
         return Object.freeze({
+            openPeerStore: () => createPeerStore({db,receipts,records:privateRecords}),
             notificationOutbox,
             deployment,
             hasVerifiedPoliceBIngress: transferId => !!privateRecords?.latest(transferId,"ingress")?.envelope,

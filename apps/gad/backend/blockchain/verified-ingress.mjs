@@ -5,7 +5,7 @@ const hash=(x,n)=>typeof x==="string"&&x.length===n&&/^[a-f0-9]+$/.test(x);
 function requireThat(ok,msg){if(!ok)throw new Error(msg);}
 // INTERNAL adapter contract, not the Police B wire protocol. The caller supplies trusted
 // authentication and independent, current on-chain verification; neither is client-provided.
-export function createVerifiedIngress({db,records,receipts,authenticateSender,verifyLedger}={}){
+export function createVerifiedIngress({db,records,receipts,authenticateSender,verifyLedger,verifiedEvidenceId}={}){
     requireThat(db&&records&&receipts&&typeof authenticateSender==="function"&&typeof verifyLedger==="function","Trusted ingress dependencies required");
     async function receive(senderContext,input){
         requireThat(await authenticateSender(senderContext)==="police-b","Police B authentication required");
@@ -29,9 +29,14 @@ export function createVerifiedIngress({db,records,receipts,authenticateSender,ve
             const previous=records.latest(envelope.transferId,"ingress"),receipt=receipts.get(envelope.transferId);
             if(previous||receipt){
                 requireThat(previous&&receipt&&isDeepStrictEqual(previous.envelope,envelope)&&receipt.assetUnit===envelope.assetUnit,"Conflicting transfer identity");
+                if(verifiedEvidenceId){
+                    requireThat(!previous.verifiedEvidenceId||previous.verifiedEvidenceId===verifiedEvidenceId,"Conflicting evidence identity");
+                    if(!previous.verifiedEvidenceId)records.append(envelope.transferId,"ingress",previous.version,
+                        {envelope,verifiedEvidenceId,verifiedAt:previous.verifiedAt});
+                }
             }else{
                 receipts.registerVerifiedTransfer({transferId:envelope.transferId,assetUnit:envelope.assetUnit});
-                records.append(envelope.transferId,"ingress",0,{envelope,verifiedAt:new Date().toISOString()});
+                records.append(envelope.transferId,"ingress",0,{envelope,...(verifiedEvidenceId?{verifiedEvidenceId}:{}),verifiedAt:new Date().toISOString()});
             }
             db.exec("COMMIT");return {transferId:envelope.transferId,status:receipts.get(envelope.transferId).status};
         }catch(e){db.exec("ROLLBACK");throw e;}
