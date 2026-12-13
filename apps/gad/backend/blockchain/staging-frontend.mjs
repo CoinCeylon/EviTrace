@@ -17,7 +17,8 @@ const mime = {
 export function attachStagingFrontend({
     server,
     directory,
-    allowedOrigin
+    allowedOrigin,
+    integrationHandler
 }) {
     const origin = new URL(allowedOrigin);
     const dist = path.resolve(directory);
@@ -87,6 +88,9 @@ export function attachStagingFrontend({
             return res.end("Invalid request URL");
         }
 
+        if (pathname.startsWith("/integration/v1/") && typeof integrationHandler === "function") {
+            return integrationHandler(req,res);
+        }
         if (pathname.startsWith("/api/v1/")) {
             return apiHandler(req, res);
         }

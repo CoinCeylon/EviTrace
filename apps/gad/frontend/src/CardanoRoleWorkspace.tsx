@@ -73,10 +73,10 @@ export function CardanoRoleWorkspace({api,user,disabled,registryActions}:{api:Ap
                     {item.completedAt&&<p>Completed: {new Date(item.completedAt).toLocaleString()}</p>}
                     {item.canStart&&<button disabled={locked} onClick={()=>examination(item,'start')}>Start examination</button>}
                     {item.canComplete&&<button disabled={locked} onClick={()=>examination(item,'complete')}>Mark examination complete</button>}
-                    <p>Report release: blocked until required confidential verification is available.</p>
+                    <p>Report release requires the approved Cardano-only policy and verified on-chain report commitment.</p>
                     {item.assignmentStatus==='APPLIED'&&<><CardanoConfidentialPanel api={api} transferId={item.transferId} role={user.role} disabled={locked} onChanged={reload}/>{user.role==='examiner'&&<CardanoDraftPanel api={api} transferId={item.transferId} role={user.role} disabled={locked} onChanged={reload}/>}</>}
                 </article>)}
-                <p className="muted">Private report upload and review require configured encrypted storage. Midnight proof submission remains unavailable.</p>
+                <p className="muted">Private report upload and review require configured encrypted storage. Midnight is deferred.</p>
             </>}
             {user.role==='admin'&&<>
                 <h4>Institutional accounts</h4>

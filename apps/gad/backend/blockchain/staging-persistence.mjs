@@ -146,8 +146,10 @@ function validateDeployment(deployment) {
 export function openPersistentStaging({
     directory = DEFAULT_STAGING_DIR,
     allowedOrigin = "http://127.0.0.1:5180",
-    clock = Date.now
+    clock = Date.now,
+    releasePolicy = "HYBRID"
 } = {}) {
+    requireThat(["HYBRID","CARDANO_ONLY"].includes(releasePolicy),"Invalid release policy");
     const dir = path.resolve(directory);
 
     checkPrivatePath(dir, true);
@@ -402,12 +404,12 @@ export function openPersistentStaging({
             frontendSigningEnabled: false
         });
         const workspaceApi = createWorkspaceApi({db, walletAuthorization:runtime.walletAuthorization,
-            receipts, examinations, registryWorkflow, bindings});
+            receipts, examinations, registryWorkflow, bindings, releasePolicy});
         const confidentialKey = loadConfidentialKey(dir);
         const privateRecords = confidentialKey ? createConfidentialRecords({db,key:confidentialKey}) : null;
         const confidentialApi = privateRecords ? createConfidentialApi({
             db, records:privateRecords,
-            requireIdentity:workspaceApi.requireIdentity,receipts,examinations,registryWorkflow
+            requireIdentity:workspaceApi.requireIdentity,receipts,examinations,registryWorkflow,releasePolicy
         }) : null;
         const evidenceDraftApi = confidentialApi ? createEvidenceDraftApi({db,records:privateRecords,receipts,examinations,transactions,confidentialApi,requireIdentity:workspaceApi.requireIdentity,bindings}) : null;
         function createIngress({authenticateSender,verifyLedger}) {
@@ -425,6 +427,8 @@ export function openPersistentStaging({
         confidentialKey?.fill(0);
         return Object.freeze({
             notificationOutbox,
+            deployment,
+            hasVerifiedPoliceBIngress: transferId => !!privateRecords?.latest(transferId,"ingress")?.envelope,
             createLifecycle,
             createReportRelease,
             runtime: Object.freeze({ ...runtime, operationApi, workspaceApi, confidentialApi, evidenceDraftApi }),

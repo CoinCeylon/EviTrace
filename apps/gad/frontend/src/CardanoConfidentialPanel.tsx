@@ -52,7 +52,7 @@ export function CardanoConfidentialPanel({api,transferId,role,disabled,onChanged
         <button disabled={locked} onClick={()=>void run(load)}>{busy?'Working…':'Load / refresh private records'}</button>
         {error&&<p className="err" role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
         {data&&<>
-            <p className="muted">Encrypted at rest. These are local records, not verified Midnight proofs.</p>
+            <p className="muted">Encrypted at rest. Local records are not on-chain verification.</p>
             {role==='officer'&&<>
                 <p>Receipt: {data.receiptStatus}</p>
                 {data.inspection&&<p>Inspection version {data.inspection.version}: {data.inspection.condition} · Seal {data.inspection.sealNumber}</p>}
@@ -91,7 +91,7 @@ export function CardanoConfidentialPanel({api,transferId,role,disabled,onChanged
                     <button disabled={locked} onClick={()=>review('approve')}>Approve exact report version</button>
                     <button disabled={locked||!comment.trim()} onClick={()=>review('return')}>Return for correction</button>
                 </>}
-                <p>Final issuance: blocked. Requires verified Cardano and Midnight confirmations; this workspace cannot issue a final report.</p>
+                <p>Final issuance requires exact approved report, verified Cardano signatures and confirmed report commitment. This workspace cannot issue a final report.</p>
             </>}
         </>}
     </section>

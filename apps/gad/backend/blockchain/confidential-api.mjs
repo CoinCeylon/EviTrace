@@ -7,7 +7,7 @@ function exact(value,keys){return !!value&&typeof value==="object"&&!Array.isArr
 function field(value,max,required=true){requireThat(typeof value==="string"&&value.length<=max&&(!required||value.trim().length>0),400,"Invalid confidential field");return value.trim();}
 function version(x){requireThat(Number.isSafeInteger(x)&&x>=0,400,"Invalid expected version");return x;}
 
-export function createConfidentialApi({db,records,requireIdentity,receipts,examinations,registryWorkflow}={}) {
+export function createConfidentialApi({db,records,requireIdentity,receipts,examinations,registryWorkflow,releasePolicy="HYBRID"}={}) {
     requireThat(db&&records&&typeof requireIdentity==="function"&&receipts&&examinations&&registryWorkflow,500,"Trusted confidential services required");
     function atomic(fn){db.exec("BEGIN IMMEDIATE");try{const value=fn();db.exec("COMMIT");return value;}catch(e){db.exec("ROLLBACK");throw e;}}
     function appliedAssignment(exam){
@@ -40,7 +40,7 @@ export function createConfidentialApi({db,records,requireIdentity,receipts,exami
     function summary(grant,transferId,c){
         if(grant.role==="officer")return {transferId,role:grant.role,receiptStatus:c.receipt.status,inspection:records.latest(transferId,"inspection"),rejection:records.latest(transferId,"rejection"),report:null,findings:null,release:"BLOCKED"};
         const findings=records.latest(transferId,"findings");
-        return {transferId,role:grant.role,examinationStatus:c.exam.status,findings,report:reportState(transferId),release:"BLOCKED_MIDNIGHT_AND_LIVE_CARDANO_UNAVAILABLE"};
+        return {transferId,role:grant.role,examinationStatus:c.exam.status,findings,report:reportState(transferId),release:releasePolicy==="CARDANO_ONLY"?"BLOCKED_LIVE_CARDANO_RELEASE_UNAVAILABLE":"BLOCKED_MIDNIGHT_AND_LIVE_CARDANO_UNAVAILABLE"};
     }
     async function get(session,transferId){const grant=await requireIdentity(session);return summary(grant,transferId,context(grant,transferId));}
     async function getPdf(session,transferId,reportVersion){

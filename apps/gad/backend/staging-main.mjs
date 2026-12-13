@@ -35,7 +35,8 @@ let app;
 try {
     persistent = openPersistentStaging({
         directory,
-        allowedOrigin: origin
+        allowedOrigin: origin,
+        releasePolicy: "CARDANO_ONLY"
     });
 
     app = await createGad({

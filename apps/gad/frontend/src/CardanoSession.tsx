@@ -345,7 +345,7 @@ export function CardanoSession() {
                 <button aria-current={page==='transactions'?'page':undefined} onClick={()=>setPage('transactions')}>Transaction review</button>
                 <button aria-current={page==='identity'?'page':undefined} onClick={()=>setPage('identity')}>Identity &amp; system status</button>
             </nav>
-            <div className="staging-side-note"><strong>Development environment</strong><p>Real account and wallet verification. Cardano submission and Midnight verification are not activated.</p></div>
+            <div className="staging-side-note"><strong>Development environment</strong><p>Cardano-only prototype. Operational transaction submission is not activated in this workspace.</p></div>
         </aside>
         <main className="staging-main">
             <div className="staging-heading"><div><p className="staging-eyebrow">GAD / {labels[user.role]}</p><h1>{page==='work'?roleTitle:page==='transactions'?'Cardano transaction review':'Identity & system status'}</h1><p className="muted">{page==='work'?roleDescription:page==='transactions'?'Review only the operations your authenticated role is permitted to access.':'Account, wallet authorization and integration capabilities.'}</p></div></div>
@@ -353,7 +353,7 @@ export function CardanoSession() {
                 <div className="staging-stat"><span>Institutional account</span><strong className="staging-ok">Verified</strong><small>{user.user}</small></div>
                 <div className="staging-stat"><span>Wallet ownership</span><strong className={grant?'staging-ok':'staging-warn'}>{grant?'Verified':'Verification required'}</strong><small>{grant?'Expires '+new Date(grant.expiresAt).toLocaleTimeString():'Connect registered 1AM wallet'}</small></div>
                 <div className="staging-stat"><span>Cardano operations</span><strong>{capabilities.signing?'Authorized signing':'Signing disabled'}</strong><small>No live submission</small></div>
-                <div className="staging-stat"><span>Midnight</span><strong className="staging-warn">Awaiting SDK</strong><small>Confidential proof integration pending</small></div>
+                <div className="staging-stat"><span>Verification scope</span><strong>Cardano only</strong><small>Midnight deferred; no ZK verification claimed</small></div>
             </div>
             <div className="staging-actions"><button className="primary" disabled={busy} onClick={verifyWallet}>{busy?'Request in progress…':grant?'Verify wallet again':'Connect and verify 1AM'}</button>{grant&&<span className="muted">Last verified identity, not a continuous wallet check.</span>}</div>
             {error&&<p className="err staging-alert" role="alert">{error}</p>}{message&&<p className="staging-alert" role="status">{message}</p>}

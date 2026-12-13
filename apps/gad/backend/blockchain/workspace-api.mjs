@@ -5,7 +5,7 @@ function fail(status, message) { throw Object.assign(new Error(message), {status
 function rows(db, sql, ...args) { return db.prepare(sql).all(...args); }
 function parse(row) { return row ? JSON.parse(row.record) : null; }
 
-export function createWorkspaceApi({db, walletAuthorization, receipts, examinations, registryWorkflow, bindings} = {}) {
+export function createWorkspaceApi({db, walletAuthorization, receipts, examinations, registryWorkflow, bindings, releasePolicy="HYBRID"} = {}) {
     if (!db || !Array.isArray(bindings) || typeof walletAuthorization?.requireVerified !== "function" ||
         typeof receipts?.canAssignExaminer !== "function" || typeof examinations?.canStartExamination !== "function" ||
         typeof registryWorkflow?.current !== "function") throw new Error("Trusted workspace dependencies required");
@@ -38,7 +38,7 @@ export function createWorkspaceApi({db, walletAuthorization, receipts, examinati
             canStart: grant.role === "examiner" && examinations.canStartExamination(exam.transferId, grant.paymentKeyHash),
             canComplete: grant.role === "examiner" && exam.status === "EXAMINATION_IN_PROGRESS" && operationStatus(exam.assignment?.operationId) === "APPLIED",
             // Final release remains locked: no trusted Midnight verifier wired.
-            reportRelease: "BLOCKED_MIDNIGHT_UNAVAILABLE"
+            reportRelease: releasePolicy === "CARDANO_ONLY" ? "BLOCKED_LIVE_CARDANO_RELEASE_UNAVAILABLE" : "BLOCKED_MIDNIGHT_UNAVAILABLE"
         };
     }
     async function getWorkspace(session) {

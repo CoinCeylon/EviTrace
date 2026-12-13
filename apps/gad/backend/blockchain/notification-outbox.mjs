@@ -46,5 +46,10 @@ export function createNotificationOutbox({db,receipts,clock=Date.now}={}){
     }
     // Internal only. Call only after the authenticated remote transport confirms receipt of this ID.
     function acknowledge(eventId){need(hash(eventId),'Invalid event ID');const r=db.prepare('SELECT acknowledged_at FROM gad_notification_outbox WHERE event_id=?').get(eventId);need(r,'Unknown event');db.prepare('UPDATE gad_notification_outbox SET acknowledged_at=? WHERE event_id=? AND acknowledged_at IS NULL').run(clock(),eventId);return true;}
-    return Object.freeze({capture,recover,pending,acknowledge});
+    function acknowledgeScoped(eventId,allow){
+        need(hash(eventId)&&typeof allow==='function','Invalid acknowledgement scope');
+        const row=db.prepare('SELECT transfer_id FROM gad_notification_outbox WHERE event_id=?').get(eventId);
+        return !!row&&allow(row.transfer_id)===true&&acknowledge(eventId);
+    }
+    return Object.freeze({capture,recover,pending,acknowledge,acknowledgeScoped});
 }
