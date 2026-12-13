@@ -11,9 +11,14 @@ let cachedDeployment: CardanoDeploymentConfig | null = null;
 
 export function isBlockchainConfigured(): boolean {
     const projectId = process.env.BLOCKFROST_PROJECT_ID;
-    const deploymentPath = resolveDeploymentPath();
     const treasuryAddress = process.env.CARDANO_TREASURY_ADDRESS;
-    return Boolean(projectId && treasuryAddress && fs.existsSync(deploymentPath));
+    if (!projectId || !treasuryAddress) {
+        return false;
+    }
+    if (process.env.CARDANO_DEPLOYMENT_JSON) {
+        return true;
+    }
+    return resolveDeploymentPath() !== null;
 }
 
 export function getBlockfrostProjectId(): string {
@@ -33,9 +38,18 @@ export function createCardanoBuilder() {
     return createTransactionBuilder(getBlockfrostProjectId(), { evaluator });
 }
 
-function resolveDeploymentPath(): string {
-    const configured = process.env.CARDANO_DEPLOYMENT_PATH || './cardano-deployment.json';
-    return path.resolve(process.cwd(), configured);
+function resolveDeploymentPath(): string | null {
+    if (process.env.CARDANO_DEPLOYMENT_PATH) {
+        const explicit = path.resolve(process.cwd(), process.env.CARDANO_DEPLOYMENT_PATH);
+        return fs.existsSync(explicit) ? explicit : null;
+    }
+
+    const candidates = [
+        path.resolve(process.cwd(), 'cardano-deployment.json'),
+        path.resolve(process.cwd(), '../../cardano-deployment.json'),
+    ];
+
+    return candidates.find((p) => fs.existsSync(p)) ?? null;
 }
 
 export function getCardanoDeployment(): CardanoDeploymentConfig {
@@ -44,9 +58,9 @@ export function getCardanoDeployment(): CardanoDeploymentConfig {
     }
 
     const deploymentPath = resolveDeploymentPath();
-    if (!fs.existsSync(deploymentPath)) {
+    if (!deploymentPath) {
         throw new Error (
-            `Cardano deployment config not found at ${deploymentPath}. Set CARDANO_DEPLOYMENY_PATH`
+            'Cardano deployment config not found. Set CARDANO_DEPLOYMENT_PATH or place cardano-deployment.json at the repo root.'
         );
     }
 
