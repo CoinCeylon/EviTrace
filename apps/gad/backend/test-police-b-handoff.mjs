@@ -75,3 +75,17 @@ test('Evidence changes during verification prevent local intake',async t=>{
   await assert.rejects(receiver.receive(f.request()),/changed during verification/);
   assert.equal(f.receipts.get('EVT-TEST'),null);
 });
+
+test('Canonical receiver rejects legacy datum and accepts canonical datum after independent verification',async t=>{
+  const f=fixture(t);
+  const {canonicalCommitment,CANONICAL_PROFILE}=await import('./blockchain/common-commitments.mjs');
+  const receiver=createPoliceBHandoffReceiver({...f.options,commitmentProfile:CANONICAL_PROFILE});
+  await assert.rejects(receiver.receive(f.request()),/commitment mismatch/);
+  assert.equal(f.receipts.get('EVT-TEST'),null);
+  for(const [key,domain,opening] of [['evidenceCommitment','evidence',f.m.openings.evidence],['caseLinkCommitment','case-link',f.m.openings.caseLink],['eventCommitment','event',f.m.openings.event]]){
+    f.state.datum[key]=canonicalCommitment('evitrace:'+domain+':v1',opening.payload,opening.salt);
+  }
+  await assert.rejects(f.receiver.receive(f.request()),/commitment mismatch/);
+  assert.equal(f.receipts.get('EVT-TEST'),null);
+  assert.equal((await receiver.receive(f.request())).status,'AWAITING_ACCEPTANCE');
+});

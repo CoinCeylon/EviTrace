@@ -1,5 +1,6 @@
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {isDeepStrictEqual,TextDecoder} from 'node:util';
+import {canonicalCommitment,CANONICAL_PROFILE,LEGACY_PROFILE} from './common-commitments.mjs';
 import {createPoliceBLedgerVerifier,publicRef} from './preprod-checks.mjs';
 
 const need=(ok,message)=>{if(!ok)throw new Error(message);};
@@ -32,7 +33,9 @@ export function handoffSignature(secret,timestamp,body){
     return createHmac('sha256',secret).update('EviTrace/PoliceB/GAD/handoff/v1\0').update(String(timestamp)).update('\0').update(body).digest('hex');
 }
 
-export function parsePoliceBHandoff(body){
+export function parsePoliceBHandoff(body,profile=LEGACY_PROFILE){
+    need(profile===LEGACY_PROFILE||profile===CANONICAL_PROFILE,'Unknown commitment profile');
+    const compute=profile===CANONICAL_PROFILE?canonicalCommitment:policeBCommitmentV1;
     need(Buffer.isBuffer(body)&&body.length>0&&body.length<=MAX_BODY,'Invalid handoff size');
     const m=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body));
     need(fields(m,['assetUnit','evidenceRef','attachments','openings'])&&hex(m.assetUnit,120)&&fields(m.evidenceRef,['transactionId','outputIndex']),'Invalid handoff envelope');
@@ -54,18 +57,19 @@ export function parsePoliceBHandoff(body){
     }
     const envelope={transferId:t.event_id,assetUnit:m.assetUnit,expectedSeal:e.seal_ref,evidenceRef,attachments:m.attachments};
     const commitments={
-        evidenceCommitment:policeBCommitmentV1('evitrace:evidence:v1',e,evidence.salt),
-        caseLinkCommitment:policeBCommitmentV1('evitrace:case-link:v1',c,caseLink.salt),
-        eventCommitment:policeBCommitmentV1('evitrace:event:v1',t,event.salt),
+        evidenceCommitment:compute('evitrace:evidence:v1',e,evidence.salt),
+        caseLinkCommitment:compute('evitrace:case-link:v1',c,caseLink.salt),
+        eventCommitment:compute('evitrace:event:v1',t,event.salt),
     };
     return {envelope,commitments};
 }
 
 // Internal composition only. No unauthenticated route or live service activation.
 // All callbacks and deployment come from trusted server configuration.
-export function createPoliceBHandoffReceiver({persistent,deployment,readCurrentEvidence,observeTransaction,minimumConfirmations,secret,approvedProtocol,approvedSharedDeployment,clock=Date.now}={}){
+export function createPoliceBHandoffReceiver({persistent,deployment,readCurrentEvidence,observeTransaction,minimumConfirmations,secret,approvedProtocol,approvedSharedDeployment,commitmentProfile=LEGACY_PROFILE,clock=Date.now}={}){
     need(approvedProtocol===true&&approvedSharedDeployment===true,'Team approval of handoff protocol and shared deployment required');
     need(typeof persistent?.createIngress==='function'&&Buffer.isBuffer(secret)&&secret.length===32&&typeof clock==='function','Trusted handoff configuration required');
+    need(commitmentProfile===LEGACY_PROFILE||commitmentProfile===CANONICAL_PROFILE,'Unknown commitment profile');
     const key=Buffer.from(secret);
     return Object.freeze({async receive({body,timestamp,signature}={}){
         need(Number.isSafeInteger(timestamp)&&Math.abs(clock()-timestamp)<=300_000&&hex(signature,64),'Invalid or expired handoff authentication');
@@ -73,7 +77,7 @@ export function createPoliceBHandoffReceiver({persistent,deployment,readCurrentE
         need(Buffer.isBuffer(body)&&body.length>0&&body.length<=MAX_BODY,'Invalid handoff size');
         const raw=Buffer.from(body);
         need(timingSafeEqual(Buffer.from(signature,'hex'),Buffer.from(handoffSignature(key,timestamp,raw),'hex')),'Invalid handoff authentication');
-        const {envelope,commitments}=parsePoliceBHandoff(raw);
+        const {envelope,commitments}=parsePoliceBHandoff(raw,commitmentProfile);
         const verifyLedger=createPoliceBLedgerVerifier({deployment,readCurrentEvidence,observeTransaction,minimumConfirmations,
             verifyManifest:(candidate,datum)=>isDeepStrictEqual(candidate,envelope)&&Object.entries(commitments).every(([k,v])=>datum?.[k]===v)});
         // The capability is per-call, never accepted from a remote request.
