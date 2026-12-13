@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>EviTrace | Midnight Deployment</title>
+</head>
+
+<body>
+
+    <main>
+
+        <h1>EviTrace</h1>
+
+        <p>Midnight Authorization Deployment Console</p>
+
+        <section>
+
+            <h2>Wallet connection</h2>
+
+            <button id="connect-wallet">
+                Connect 1AM Wallet
+            </button>
+
+            <p id="wallet-status">
+                Disconnected
+            </p>
+
+        </section>
+
+        <section>
+
+            <h2>Contract deployment</h2>
+
+            <div class="field">
+                <label for="storage-password">
+                    Private state storage password
+                </label>
+
+                <input
+                    id="storage-password"
+                    type="password"
+                    autocomplete="new-password"
+                    minlength="16"
+                >
+            </div>
+
+            <div class="field">
+                <label for="administrator-secret">
+                    Administrator secret (64 hex characters)
+                </label>
+
+                <input
+                    id="administrator-secret"
+                    type="password"
+                    autocomplete="off"
+                >
+            </div>
+
+            <button id="generate-secret">
+                Generate Administrator Secret
+            </button>
+
+            <div class="field">
+                <label for="credential-root">
+                    Initial credential Merkle root
+                </label>
+
+                <input
+                    id="credential-root"
+                    type="text"
+                    placeholder="Decimal Merkle root"
+                >
+            </div>
+
+            <div class="field">
+                <label>
+                    <input id="backup-confirmed" type="checkbox">
+
+                    I have securely backed up the administrator
+                    secret and storage password.
+                </label>
+            </div>
+
+            <button id="initialize-providers" disabled>
+                Initialize Deployment Providers
+            </button>
+
+            <button id="deploy-contract" disabled>
+                Deploy Authorization Contract
+            </button>
+
+            <p id="contract-address">
+                Not deployed
+            </p>
+
+        </section>
+
+        <section>
+
+            <h2>Execution logs</h2>
+
+            <pre id="logs">Console initialized.</pre>
+
+        </section>
+
+    </main>
+
+    <script type="module" src="/main.ts"></script>
+
+</body>
+
+</html>

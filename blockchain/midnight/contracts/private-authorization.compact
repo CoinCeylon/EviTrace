@@ -1,0 +1,363 @@
+pragma language_version >= 0.28;
+
+import CompactStandardLibrary;
+
+// Institution identifiers
+// 0 = Police A
+// 1 = Police B
+// 2 = Government Analyst Department
+
+// Role identifiers
+// 0 = Officer
+// 1 = Supervisor
+// 2 = Examiner
+
+//Operation identifiers
+// 0 = Register Evidence
+// 1 = Initiate Transfer
+// 2 = Accept Transfer
+// 3 = Assign Examiner
+// 4 = Record Report
+
+// Credential commitment structure.
+struct CredentialData {
+    secret: Bytes<32>;
+    paymentKeyHash: Bytes<28>;
+    institutionId: Uint<8>;
+    role: Uint<8>;
+}
+
+// Operation identifier structure.
+struct OperationData {
+    operationCommitment: Bytes<32>;
+    institutionId: Uint<8>;
+    operationType: Uint<8>;
+}
+
+// Authorization identifier structure.
+struct AuthorizationData {
+    secret: Bytes<32>;
+    operationId: Bytes<32>;
+    role: Uint<8>;
+}
+
+// Public authorization registry
+export ledger administratorCommitment: Bytes<32>;
+
+export ledger credentialRoot: MerkleTreeDigest;
+
+export ledger credentialRegistryVersion: Counter;
+
+export ledger initiatedOperations: Set<Bytes<32>>;
+
+export ledger approvedOperations: Set<Bytes<32>>;
+
+export ledger usedAuthorizations: Set<Bytes<32>>;
+
+// Private witnesses
+witness administratorSecret(): Bytes<32>;
+
+witness actorSecret(): Bytes<32>;
+
+witness actorPaymentKeyHash(): Bytes<28>;
+
+witness actorMerklePath(): MerkleTreePath<8, Bytes<32>>;
+
+// Initiate the contract administrator
+constructor(initialCredentialRoot: MerkleTreeDigest) {
+    administratorCommitment = disclose(
+        persistentHash<Bytes<32>>(
+            administratorSecret()
+        )
+    );
+
+    credentialRoot = disclose(initialCredentialRoot);
+}
+
+// Verify administrator privileges
+circuit assertAdministrator(): [] {
+    assert(
+        persistentHash<Bytes<32>>(
+            administratorSecret()
+        ) == administratorCommitment,
+        "Unauthorized administrator"
+    );
+}
+
+// Validate institution and role combinations
+circuit assertValidRole(
+    institutionId: Uint<8>,
+    role: Uint<8>
+): [] {
+    assert(
+        institutionId <= 2,
+        "Invalid institution"
+    );
+
+    assert(
+        role <= 2,
+        "Invalid role"
+    );
+
+    if (role == 2) {
+        assert(
+            institutionId == 2,
+            "Examiner must belong to GAD"
+        );
+    }
+}
+
+// Derive an actor credential commitment
+export circuit deriveCredentialCommitment(
+    secret: Bytes<32>,
+    paymentKeyHash: Bytes<28>,
+    institutionId: Uint<8>,
+    role: Uint<8>
+): Bytes<32> {
+    return persistentHash<CredentialData> (
+        CredentialData {
+            secret: secret,
+            paymentKeyHash: paymentKeyHash,
+            institutionId: institutionId,
+            role: role
+        }
+    );
+}
+
+// Update the active credential registry root.
+// Only the trusted administrator may modify it.
+
+export circuit updateCredentialRoot(
+    newRoot: MerkleTreeDigest
+): [] {
+
+    assertAdministrator();
+
+    assert(
+        newRoot != credentialRoot,
+        "Credential root has not changed"
+    );
+
+    credentialRoot = disclose(newRoot);
+
+    credentialRegistryVersion.increment(1);
+}
+
+// Validate institutional operation permissions
+circuit assertValidOperation(
+    institutionId: Uint<8>,
+    operationType: Uint<8>
+): [] {
+    assert(
+        institutionId <= 2,
+        "Invalid institution"
+    );
+
+    assert(
+        operationType <= 4,
+        "Invalid operation"
+    );
+
+    if (operationType == 0) {
+        assert(
+            institutionId != 2,
+            "Only Police can register evidence"
+        );
+    }
+
+    if (
+        operationType == 3 ||
+        operationType == 4
+    ) {
+        assert(
+            institutionId == 2,
+            "Operation require GAD"
+        );
+    }
+}
+
+// Derive a public operation identifier
+export circuit deriveOperationId(
+    operationCommitment: Bytes<32>,
+    institutionId: Uint<8>,
+    operationType: Uint<8>
+): Bytes<32> {
+    return persistentHash<OperationData> (
+        OperationData {
+            operationCommitment: operationCommitment,
+            institutionId: institutionId,
+            operationType: operationType
+        }
+    );
+}
+
+// Verify active credential membership without
+// disclosing the credential commitment.
+
+circuit assertCredential(
+    secret: Bytes<32>,
+    paymentKeyHash: Bytes<28>,
+    institutionId: Uint<8>,
+    role: Uint<8>
+): [] {
+
+    assertValidRole(institutionId, role);
+
+    const commitment =
+        deriveCredentialCommitment(
+            secret,
+            paymentKeyHash,
+            institutionId,
+            role
+        );
+
+    const membershipPath = actorMerklePath();
+
+    assert(
+        membershipPath.leaf == commitment,
+        "Credential does not match Merkle leaf"
+    );
+
+    const computedRoot =
+        merkleTreePathRoot<8, Bytes<32>>(
+            membershipPath
+        );
+
+    assert(
+        computedRoot == credentialRoot,
+        "Unauthorized credential"
+    );
+}
+
+// Generate an operation-specific authorization ID.
+circuit deriveAuthorizationId(
+    secret: Bytes<32>,
+    operationId: Bytes<32>,
+    role: Uint<8>
+): Bytes<32> {
+    return persistentHash<AuthorizationData> (
+        AuthorizationData {
+            secret: secret,
+            operationId: operationId,
+            role: role
+        }
+    );
+}
+
+// Prevent authorization reuse.
+circuit recordAuthorization(
+    authorizationId: Bytes<32>
+): [] {
+    assert(
+        !usedAuthorizations.member(
+            disclose(authorizationId)
+        ),
+        "Authorization already used"
+    );
+    usedAuthorizations.insert(
+        disclose(authorizationId)
+    );
+}
+
+// Prove authorized operation initiation.
+export circuit proveInitiation(
+    operationCommitment: Bytes<32>,
+    institutionId: Uint<8>,
+    operationType: Uint<8>
+): [] {
+    assertValidOperation(
+        institutionId,
+        operationType
+    );
+    const secret = actorSecret();
+    const paymentKeyHash =
+        actorPaymentKeyHash();
+
+    const requiredRole: Uint<8> =
+        operationType == 4 ? 2 : 0;
+    assertCredential(
+        secret,
+        paymentKeyHash,
+        institutionId,
+        requiredRole
+    );
+    const operationId =
+        deriveOperationId(
+            operationCommitment,
+            institutionId,
+            operationType
+        );
+    assert(
+        !initiatedOperations.member(
+            disclose(operationId)
+        ),
+        "Operation already initiated"
+    );
+    const authorizationId =
+        deriveAuthorizationId(
+            secret,
+            operationId,
+            requiredRole
+        );
+    recordAuthorization(
+        authorizationId
+    );
+    initiatedOperations.insert(
+        disclose(operationId)
+    );
+}
+
+// Prove authorized supervisor approval.
+export circuit proveApproval(
+    operationCommitment: Bytes<32>,
+    institutionId: Uint<8>,
+    operationType: Uint<8>
+): [] {
+    assertValidOperation(
+        institutionId,
+        operationType
+    );
+    const secret = actorSecret();
+
+    const paymentKeyHash =
+        actorPaymentKeyHash();
+
+    const supervisorRole: Uint<8> = 1;
+
+    assertCredential(
+        secret,
+        paymentKeyHash,
+        institutionId,
+        supervisorRole
+    );
+    const operationId =
+        deriveOperationId(
+            operationCommitment,
+            institutionId,
+            operationType
+        );
+    assert(
+        initiatedOperations.member(
+            disclose(operationId)
+        ),
+        "Operation has not been initiated"
+    );
+    assert(
+        !approvedOperations.member(
+            disclose(operationId)
+        ),
+        "Operation already approved"
+    );
+    const authorizationId =
+        deriveAuthorizationId(
+            secret,
+            operationId,
+            supervisorRole
+        );
+    recordAuthorization(
+        authorizationId
+    );
+    approvedOperations.insert(
+        disclose(operationId)
+    );
+}

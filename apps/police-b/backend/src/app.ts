@@ -2,6 +2,7 @@ import express, { type Request, type Response } from 'express';
 import cors from 'cors';
 import { query } from './config/db.js';
 import evidenceRoutes from './routes/evidenceRoutes.js';
+import blockchainRoutes from './routes/blockchainRoutes.js';
 
 const app = express();
 
@@ -32,5 +33,6 @@ app.get('/api/health', async (_req: Request, res: Response) => {
 });
 
 app.use('/api/evidence', evidenceRoutes);
+app.use('api/blockchain', blockchainRoutes);
 
 export default app;
