@@ -125,6 +125,44 @@ The complete evidence lifecycle was verified from registration through examinati
 npm test -w @evitrace/blockchain-sdk
 ```
 
+## Oversight and Blockchain Auditing
+
+The SDK includes a read-only Cardano Audit Client for
+independent evidence monitoring and chain-of-custody
+verification.
+
+```typescript
+import {
+    createCardanoAuditClient,
+} from "@evitrace/blockchain-sdk";
+
+const auditor = createCardanoAuditClient({
+    projectId: process.env.BLOCKFROST_PROJECT_ID!,
+    deployment: deploymentConfig,
+});
+
+const audit = await auditor.auditEvidence(assetUnit);
+```
+
+Supported features:
+
+- Current evidence state and custodian retrieval
+- Pending transfer monitoring
+- Institutional supervisor registry queries
+- Transaction confirmation monitoring
+- Historical evidence and custody reconstruction
+- Evidence, event, and report commitment verification
+- Consolidated on-chain consistency auditing
+
+Validation:
+
+- 221 Cardano SDK unit tests passed across test runs
+- 13/13 live Oversight validation checks passed
+- Consolidated live audit result: VERIFIED
+
+See [Oversight Integration](docs/oversight-integration.md)
+for the complete developer integration guide.
+
 ## Security and Integration Requirements
 
 - Never expose Treasury private keys or Blockfrost credentials to frontend applications.
