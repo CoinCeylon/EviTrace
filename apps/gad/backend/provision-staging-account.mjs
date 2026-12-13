@@ -7,7 +7,7 @@ if (process.argv.length !== 3 || !/^[A-Z0-9_-]{4,50}$/.test(userId || "")) {
 }
 const password = readFileSync(0, "utf8").replace(/\r?\n$/, "");
 if (password.length < 12 || password.length > 200) throw new Error("Password length must be 12–200 characters");
-const persistent = openPersistentStaging({ directory: process.env.GAD_CARDANO_DATA_DIR || undefined });
+const persistent = openPersistentStaging({ postgresUrl:process.env.GAD_POSTGRES_URL, directory: process.env.GAD_CARDANO_DATA_DIR || undefined });
 try {
     persistent.provisionAccount({ userId, password });
     console.log("Provisioned approved account:", userId);

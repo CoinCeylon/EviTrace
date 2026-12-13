@@ -18,6 +18,7 @@ const hex=(x,n)=>typeof x==='string'&&x.length===n&&/^[a-f0-9]+$/.test(x);
 process.umask(0o077);
 let app,persistent;
 try{
+    if(process.env.RENDER==='true')need(process.env.GAD_POSTGRES_URL||process.env.GAD_PERSISTENT_SQLITE==='1','Explicit persistent storage required');
     const origin=process.env.GAD_PUBLIC_ORIGIN;
     const url=new URL(origin);
     need(url.protocol==='https:'&&url.origin===origin,'Exact HTTPS origin required');
@@ -29,7 +30,7 @@ try{
     const raw=readFileSync(path.join(directory,'deployment.json'));
     need(createHash('sha256').update(raw).digest('hex')===deploymentHash,'Approved deployment fingerprint mismatch');
     need(lstatSync(path.join(directory,'confidential.key')).isFile(),'Private encryption key required');
-    persistent=openPersistentStaging({directory,allowedOrigin:origin,releasePolicy:"CARDANO_ONLY"});
+    persistent=openPersistentStaging({postgresUrl:process.env.GAD_POSTGRES_URL,directory,allowedOrigin:origin,releasePolicy:"CARDANO_ONLY"});
     const deployment=persistent.deployment;
     const gad=deployment.institutions.find(x=>x.id==='gad');
     need(persistent.confidentialApi,'Confidential storage unavailable');

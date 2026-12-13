@@ -46,7 +46,14 @@ test('Assembled staging: five real cryptographic identities, HTTP workspaces, pr
     save('deployment.json',deployment);save('wallet-bindings.json',Object.values(people).map(p=>p.binding));
     writeFileSync(path.join(dir,'confidential.key'),randomBytes(32),{flag:'wx',mode:0o600});
     const port=await freePort(),origin='http://127.0.0.1:'+port;
-    persistent=openPersistentStaging({directory:dir,allowedOrigin:origin});
+    const testUrl=process.env.GAD_LOCAL_TEST_URL;
+    if(testUrl){
+        const u=new URL(testUrl);
+        assert.equal(process.env.NODE_ENV,'test');
+        assert.equal(u.hostname,'127.0.0.1');
+        assert.equal(u.pathname,'/gad_test');
+    }
+    persistent=openPersistentStaging({directory:dir,allowedOrigin:origin,postgresUrl:testUrl});
     for(const p of Object.values(people))persistent.provisionAccount({userId:p.binding.userId,password:p.password});
     // Test-only synthetic ingress. No real chain state is asserted and this DB is deleted.
     const manifest=Buffer.from('SYNTHETIC TEST ATTACHMENT');

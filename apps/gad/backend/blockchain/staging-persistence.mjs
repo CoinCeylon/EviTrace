@@ -1,3 +1,4 @@
+import {openPostgres} from '../postgres/database.mjs';
 import {createPeerStore} from './peer-bridge.mjs';
 import { createLifecycleService } from "./lifecycle-service.mjs";
 import { createNotificationOutbox } from "./notification-outbox.mjs";
@@ -145,6 +146,7 @@ function validateDeployment(deployment) {
 }
 
 export function openPersistentStaging({
+    postgresUrl,
     directory = DEFAULT_STAGING_DIR,
     allowedOrigin = "http://127.0.0.1:5180",
     clock = Date.now,
@@ -170,40 +172,46 @@ export function openPersistentStaging({
         "Wallet binding array required"
     );
 
-    const databasePath = path.join(
-        dir,
-        "cardano-staging.sqlite"
-    );
-
-    // Create a private file without overwriting
-    // any existing database.
-
+    let db;
     try {
-        const fd = openSync(
-            databasePath,
-            "wx",
-            0o600
-        );
+        if(postgresUrl!==undefined){
+            if(!postgresUrl)throw Error("Missing PostgreSQL URL");
+            db=openPostgres(postgresUrl,process.env.NODE_ENV==="test");
+        }else{
+            const databasePath = path.join(
+                dir,
+                "cardano-staging.sqlite"
+            );
 
-        closeSync(fd);
-    } catch (error) {
-        if (error.code !== "EEXIST") {
-            throw error;
+            // Create a private file without overwriting
+            // any existing database.
+
+            try {
+                const fd = openSync(
+                    databasePath,
+                    "wx",
+                    0o600
+                );
+
+                closeSync(fd);
+            } catch (error) {
+                if (error.code !== "EEXIST") {
+                    throw error;
+                }
+            }
+
+            checkPrivatePath(databasePath);
+
+            db = new DatabaseSync(databasePath);
+
+            db.exec(`
+                PRAGMA journal_mode = WAL;
+                PRAGMA synchronous = FULL;
+                PRAGMA busy_timeout = 5000;
+                PRAGMA foreign_keys = ON;
+            `);
+
         }
-    }
-
-    checkPrivatePath(databasePath);
-
-    const db = new DatabaseSync(databasePath);
-
-    try {
-        db.exec(`
-            PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = FULL;
-            PRAGMA busy_timeout = 5000;
-            PRAGMA foreign_keys = ON;
-        `);
-
         const runtime = createStagingRuntime({
             db,
             deployment,
@@ -451,14 +459,14 @@ export function openPersistentStaging({
 
             close() {
                 if (!closed) {
-                    db.close();
+                    db?.close();
                     closed = true;
                 }
             }
         });
 
     } catch (error) {
-        db.close();
+        db?.close();
         throw error;
     }
 }
