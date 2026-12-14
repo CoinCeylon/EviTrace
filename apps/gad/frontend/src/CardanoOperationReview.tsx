@@ -49,12 +49,14 @@ export function CardanoOperationReview({
     api,
     disabled = false,
     account,
+    view='transactions',
     queueEnabled = false,
     signingEnabled = false
 }: {
     api: Api
     disabled?: boolean
     account: SigningAccount
+    view?: string
     queueEnabled?: boolean
     signingEnabled?: boolean
 }) {
@@ -130,7 +132,10 @@ export function CardanoOperationReview({
             if (!Array.isArray(result.operations) || result.operations.length > 100) {
                 throw new Error('Invalid operation queue')
             }
-            setQueue(result.operations)
+            setQueue(result.operations.filter(item=>{
+                const pending=item.status==='AWAITING_SIGNATURES'&&item.nextSigner===account.role
+                return view==='pending'?pending:view==='history'?!['DRAFT','AWAITING_SIGNATURES','READY_FOR_SUBMISSION'].includes(item.status):true
+            }))
         } catch (e) {
             setError(e instanceof Error ? e.message : 'Queue unavailable')
         } finally {

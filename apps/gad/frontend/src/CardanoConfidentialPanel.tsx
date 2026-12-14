@@ -1,3 +1,4 @@
+import { reportPdf } from './reportPdf'
 import { useRef, useState } from 'react'
 type Api=<T>(path:string,body?:unknown)=>Promise<T>
 type PrivateRecord={version:number;createdAt:string;notes?:string;sealNumber?:string;condition?:string;reason?:string}
@@ -5,10 +6,11 @@ type Report={version:number;commitment:string;createdAt:string;status:string;rev
 type PrivateState={transferId:string;role:string;receiptStatus?:string;examinationStatus?:string;inspection?:PrivateRecord|null;rejection?:PrivateRecord|null;findings?:PrivateRecord|null;report:Report|null;release:string}
 const maxPdf=1024*1024
 function toBase64(bytes:Uint8Array){let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s)}
-export function CardanoConfidentialPanel({api,transferId,role,disabled,onChanged}:{api:Api;transferId:string;role:string;disabled:boolean;onChanged:()=>Promise<void>}){
+export function CardanoConfidentialPanel({api,transferId,role,disabled,onChanged,author}:{author:string;api:Api;transferId:string;role:string;disabled:boolean;onChanged:()=>Promise<void>}){
     const [data,setData]=useState<PrivateState|null>(null)
     const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('')
     const [seal,setSeal]=useState(''),[condition,setCondition]=useState('INTACT'),[notes,setNotes]=useState(''),[reason,setReason]=useState(''),[findings,setFindings]=useState(''),[comment,setComment]=useState('')
+    const [body,setBody]=useState('')
     const [pdf,setPdf]=useState<File|null>(null)
     const fileInput=useRef<HTMLInputElement>(null),lock=useRef(false)
     const endpoint='/cardano/confidential/'+encodeURIComponent(transferId)
@@ -16,7 +18,7 @@ export function CardanoConfidentialPanel({api,transferId,role,disabled,onChanged
     function apply(result:PrivateState){
         if(result.transferId!==transferId||result.role!==role)throw new Error('Confidential record identity mismatch')
         setData(result);setSeal(result.inspection?.sealNumber||'');setCondition(result.inspection?.condition||'INTACT');setNotes(result.inspection?.notes||'');setFindings(result.findings?.notes||'')
-        setReason('');setComment('');setPdf(null);if(fileInput.current)fileInput.current.value=''
+        setBody('');setReason('');setComment('');setPdf(null);if(fileInput.current)fileInput.current.value=''
     }
     async function run(fn:()=>Promise<void>){
         if(lock.current||disabled)return
@@ -83,7 +85,22 @@ export function CardanoConfidentialPanel({api,transferId,role,disabled,onChanged
                     <button disabled={locked} onClick={download}>Download internal review copy</button>
                 </>:<p>No report submitted.</p>}
                 {role==='examiner'&&data.examinationStatus==='EXAMINATION_COMPLETED'&&(!data.report||data.report.status==='RETURNED_FOR_CORRECTION')&&<>
+                    <label>Report text for internal review<textarea rows={9} maxLength={16000} disabled={locked} value={body} placeholder="Describe the methods, observations and conclusions." onChange={e=>{setBody(e.target.value);setPdf(null);if(fileInput.current)fileInput.current.value=''}}/></label>
+                    <p>Use plain English text for the built-in PDF generator. For other scripts or formatted reports, attach a PDF instead.</p>
+                    <button disabled={locked||!body.trim()} onClick={()=>{
+                        try{
+                            const version=(data.report?.version??0)+1
+                            const draft=new File([reportPdf(transferId,author,version,body)],'Review-'+transferId+'-v'+version+'.pdf',{type:'application/pdf'})
+                            if(fileInput.current)fileInput.current.value=''
+                            setPdf(draft);setError('')
+                        }catch(e){setPdf(null);setError(String(e))}
+                    }}>Generate review PDF</button>
                     <label>Report PDF (maximum 1 MiB)<input ref={fileInput} type="file" accept="application/pdf,.pdf" disabled={locked} onChange={e=>setPdf(e.target.files?.[0]||null)}/></label>
+                    {pdf&&<div className="desk-row"><span>Selected · {pdf.name}</span><button onClick={()=>{
+                        const url=URL.createObjectURL(pdf)
+                        const a=document.createElement('a');a.href=url;a.download=pdf.name;a.click()
+                        setTimeout(()=>URL.revokeObjectURL(url),30000)
+                    }}>Download unencrypted draft</button></div>}
                     <button disabled={locked||!pdf} onClick={upload}>Submit report version for review</button>
                 </>}
                 {role==='supervisor'&&data.examinationStatus==='EXAMINATION_COMPLETED'&&data.report?.status==='AWAITING_REVIEW'&&<>
