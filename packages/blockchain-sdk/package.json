@@ -7,11 +7,15 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
+    "generate:contracts": "node scripts/generate-contracts.mjs",
+    "prebuild": "npm run generate:contracts",
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs"
   },
   "license": "Apache-2.0",
   "dependencies": {
-    "@meshsdk/core": "^1.9.1"
+    "@meshsdk/core": "^1.9.1",
+    "@meshsdk/core-cst": "1.9.1"
   }
 }

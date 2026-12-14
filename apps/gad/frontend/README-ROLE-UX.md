@@ -1,0 +1,9 @@
+# Role interface refresh
+
+Apply this patch from the repository root after the Five-Role Wallet Update and Login Fix. Only two existing frontend source files are replaced (`RoleDashboard.tsx`, `WalletDashboards.tsx`), and two UI helpers added (`RoleUi.tsx`, `gad-workspace.css`). The existing GAD Officer inbox, login component, backend, database, keys, and dependencies are untouched. Existing API endpoints and mutation bodies are retained. The officer's wallet transaction interface also uses the improved layout.
+
+Examiner and supervisor: clickable status summaries, queue counts, evidence lists, selected record previews, workflow explanations, useful empty states and back navigation. Treasurer: search, fee summary and authorization stages, separate transaction lists and unchanged manual demo actions. Administrator: searchable account list, active/inactive/protected filters, account preview, structured account and audit history, account creation and activation controls.
+
+All wallet/fee/confirmation operations remain explicitly demo-only. Nothing here implements live IAM Wallet or Cardano connectivity. Summary counts come from authorized API responses; list refresh remains manual. Existing server authorization rules still apply. Desktop layout follows the existing 16% sidebar and approximate 64:20 main/preview ratio, with gaps and responsive adjustments at smaller widths. No changes to the custom `gad.css`.
+
+Validation: TypeScript transpilation passed; an isolated Chromium harness with fixture API responses checked account list/detail/audit navigation, treasurer transaction list/detail/fee controls, examiner examination-start control, supervisor assignment approval control, empty states and a narrow-screen layout. These checks do not replace the full local npm/Vite build, live API checks or PostgreSQL workflow tests.

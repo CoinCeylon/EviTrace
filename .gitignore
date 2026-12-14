@@ -42,3 +42,18 @@ tmp/
 temp/
 
 uploads/
+
+# Cardano Preprod integration testing credentials
+/packages/blockchain-sdk/.env.preprod-test 
+
+#Temperory Aiken debugging bluepprint
+/blockchain/cardano/plutus.debug.json
+
+blockchain/midnight/.deployment-wallet-seed
+# Midnight generated contract artifacts
+blockchain/midnight/contracts/managed/
+blockchain/midnight/deployment-console/dist/
+
+# Midnight deployment credentials
+blockchain/midnight/.deployment-wallet-seed
+blockchain/midnight/.env.deployment

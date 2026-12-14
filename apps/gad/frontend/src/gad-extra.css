@@ -1,0 +1,20 @@
+/* New feature styling only. Existing layout and typography in gad.css stay intact. */
+.gad-extra {margin-block:12px;padding:12px;border:1px solid var(--line,#cbd5e1);border-radius:8px;min-width:0}
+.gad-extra h3,.gad-extra h4 {margin:0 0 8px}
+.gad-facts {display:grid;grid-template-columns:minmax(110px, 1fr) minmax(0,2fr);gap:8px 14px;align-items:start;margin-block:12px}
+.gad-fact {display:contents}
+.gad-facts dt {color:var(--muted,#475569)}
+.gad-facts dd {margin:0;overflow-wrap:anywhere;min-width:0}
+.gad-hash {overflow-wrap:anywhere;word-break:break-word}
+.gad-extra input[type=file] {display:block;max-width:100%;margin-block:8px}
+.gad-download {display:inline-flex;align-items:center;padding:8px 12px;border:1px solid #1d4ed8;border-radius:6px;color:#1d4ed8;text-decoration:none;font-weight:600}
+.gad-file-dialog,.gad-report-dialog {width:min(850px,92vw);max-height:90vh;overflow:auto}
+.gad-pdf {width:100%;height:58vh;border:1px solid #cbd5e1;display:block;margin-block:10px}
+.gad-image {display:block;max-width:100%;max-height:60vh;object-fit:contain;margin:auto}
+.gad-reports .card {margin-block:16px}
+.gad-login {min-height:100vh;display:grid;place-items:center;padding:24px;background:#f2f4f7}
+.gad-login .card {width:min(100%,480px);padding:28px;box-sizing:border-box}
+.gad-login form {display:grid;gap:14px}
+.gad-login select {display:block;width:100%;margin-top:8px}
+.top .gad-signout {white-space:nowrap}
+@media(max-width:600px){.gad-facts{grid-template-columns:1fr;gap:4px}.gad-facts dd{margin-bottom:8px}.top .gad-signout{font-size:12px;padding-inline:6px}.gad-file-dialog,.gad-report-dialog{width:94vw}}
