@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   connectCardanoWallet,
-  connectMidnightWallet,
   type BrowserWallet,
 } from '@evitrace/wallet-sdk';
 import {
@@ -65,14 +64,13 @@ export function App() {
     text: string;
   } | null>(null);
 
-  // 1AM Beta Wallet State
+  // 1AM Beta Cardano Wallet State
   const [cardanoWallet, setCardanoWallet] = useState<BrowserWallet | null>(
     null
   );
   const [walletInfo, setWalletInfo] = useState<WalletConnectResponse | null>(
     null
   );
-  const [midnightAddress, setMidnightAddress] = useState<string | null>(null);
   const [walletBusy, setWalletBusy] = useState(false);
 
   // Register Evidence Form
@@ -174,26 +172,9 @@ export function App() {
       const cardanoAddress =
         used[0] || (await wallet.getChangeAddress());
 
-      let mnAddr: string | undefined;
-      let mnConn: { status: string; networkId: string } | undefined;
-      try {
-        const mnWallet = await connectMidnightWallet();
-        const cfg = await mnWallet.getConfiguration();
-        const addrs = await mnWallet.getShieldedAddresses();
-        if (addrs.shieldedAddress) {
-          mnAddr = addrs.shieldedAddress;
-          mnConn = { status: 'connected', networkId: cfg.networkId };
-          setMidnightAddress(addrs.shieldedAddress);
-        }
-      } catch {
-        // Midnight connector is optional for Cardano signing
-      }
-
       const verified = await verifyWalletWithBackend({
         cardanoAddress,
         cardanoNetworkId: 0,
-        midnightAddress: mnAddr,
-        midnightConnection: mnConn,
       });
 
       setCardanoWallet(wallet);
@@ -433,7 +414,6 @@ export function App() {
             <span className="status-chip" title={walletInfo.cardanoAddress}>
               <span className="dot ok" />
               {describeKeyHash(walletInfo.paymentKeyHash)}
-              {midnightAddress ? ' + Midnight' : ''}
             </span>
           ) : null}
 
