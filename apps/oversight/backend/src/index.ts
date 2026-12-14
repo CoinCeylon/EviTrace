@@ -1,3 +1,4 @@
+import gadRouter from "./integrations/gad.router.js";
 import path from "node:path";
 import express from "express";
 import cors from "cors";
@@ -50,7 +51,12 @@ app.use("/api/alerts", requireAuth, requirePermission("VIEW_OVERSIGHT"), alertRo
 app.use("/api/users", requireAuth, requirePermission("MANAGE_USERS"), userRouter);
 app.use("/api/audit-logs", requireAuth, requirePermission("VIEW_AUDIT_LOGS"), auditLogRouter);
 app.use("/api/reports", requireAuth, requirePermission("VIEW_OVERSIGHT"), reportRouter);
-
+app.use(
+  "/api/integrations/gad",
+  requireAuth,
+  requirePermission("VIEW_OVERSIGHT"),
+  gadRouter
+);
 // Application health check
 app.get("/api/health", (_req, res) => {
   res.json({
