@@ -7,6 +7,7 @@ export function createCardanoApi({
     allowedOrigin,
     authService,
     operationApi,
+    liveActions,
     registryActions,
     workspaceApi,
     confidentialApi,
@@ -136,8 +137,8 @@ export function createCardanoApi({
                 return json(res, 200, {
                     status: "ok",
                     mode: "cardano-staging",
-                    cardano: "not-connected",
-                    operational: false,
+                    cardano: liveActions?"preprod-configured":"not-connected",
+                    operational: !!liveActions,
                     simulation: false
                 });
             }
@@ -262,10 +263,24 @@ export function createCardanoApi({
                 return json(res, 200, {
                     operationQueue: typeof operationApi?.listOperations === "function",
                     frontendSigning: operationApi?.frontendSigningEnabled === true,
+                    ...(liveActions?{livePreprod:true,delivery:liveActions.delivery}:{}),
                     registryActions: !!registryActions
                 });
             }
 
+            const livePath=pathname.match(/^\/api\/v1\/cardano\/live\/([A-Za-z0-9_-]{1,128})\/(prepare|submit|reconcile|deliver)$/)
+            if(livePath&&liveActions){
+                if(req.method!=='POST')fail(405,'Method not allowed')
+                if(req.headers.origin!==allowedOrigin||req.headers['sec-fetch-site']==='cross-site')fail(403,'Origin denied')
+                const session=await authenticate(req)
+                if(!session?.userId||!session.sessionId)fail(401,'Sign in again')
+                const [,id,action]=livePath
+                const input=await readJson(req)
+                if(action==='prepare'?!exactKeys(input,[]):(!exactKeys(input,['transactionId'])||
+                    typeof input.transactionId!=='string'||!/^[a-f0-9]{64}$/.test(input.transactionId)))fail(400,'Invalid request')
+                try{return json(res,200,await liveActions.execute(session,id,action,input.transactionId))}
+                catch{fail(409,'Request incomplete. Reload status and reconcile before any retry.')}
+            }
             const draftPath = pathname.match(/^\/api\/v1\/cardano\/drafts\/([A-Za-z0-9_-]{1,128})(?:\/(accept|assign|report))?$/);
             if (draftPath) {
                 const [,transferId,action]=draftPath;
@@ -274,7 +289,8 @@ export function createCardanoApi({
                 const session=await authenticate(req);
                 if (typeof session?.userId !== "string" || typeof session?.sessionId !== "string") fail(401,"Sign in again");
                 if (!evidenceDraftApi) fail(503,"Draft services unavailable");
-                return json(res,200,action ? await evidenceDraftApi.create(session,transferId,action,await readJson(req)) : await evidenceDraftApi.get(session,transferId));
+                const result=action ? await evidenceDraftApi.create(session,transferId,action,await readJson(req)) : await evidenceDraftApi.get(session,transferId)
+                return json(res,200,liveActions?{...result,preparationEnabled:true}:result)
             }
             const privatePath = pathname.match(/^\/api\/v1\/cardano\/confidential\/([A-Za-z0-9_-]{1,128})(?:\/(inspection|reject|findings|report|review|pdf)(?:\/([1-9][0-9]{0,8}))?)?$/);
             if (privatePath) {

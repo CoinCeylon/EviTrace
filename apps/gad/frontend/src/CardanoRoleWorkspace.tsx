@@ -109,7 +109,7 @@ export function CardanoRoleWorkspace({page,api,user,disabled,registryActions}:{p
                     {page==='inbox'&&<CardanoConfidentialPanel author={user.user} api={api} transferId={item.transferId} role={user.role} disabled={locked} onChanged={afterSave}/>}
                     {['inbox','assign'].includes(page)&&<CardanoDraftPanel api={api} transferId={item.transferId} role={user.role} disabled={locked} onChanged={afterSave}/>}
                 </article>)}
-                <p className="muted">Local drafts require encrypted storage and verified workflow records. Funded preparation remains disabled.</p>
+                <p className="muted">Local drafts require encrypted storage and verified workflow records. See Transaction review for available actions.</p>
             </>}
             {(user.role==='examiner'||user.role==='supervisor')&&<>
                 <h4>{describe(page)[0]} · {exams.length}</h4>

@@ -15,7 +15,7 @@ const pages = {
  assignments:['Assignment overview','users','Review assignment requests and their Cardano status.'],
  monitor:['Examination monitoring','search','Follow examination progress and completion dates.'],
  approvals:['Report approvals','check','Review the exact PDF version before approving or returning it.'],
- issuance:['Report issuance','file','Track approved reports through recording and release. Final issuance is disabled in hosted staging.'],
+ issuance:['Report issuance','file','Track approved reports through recording and release. Use Transaction review for authorized delivery after confirmation.'],
  issued:['Issued reports','history','Only released reports belong here. An approved PDF or recorded commitment alone does not establish release.'],
  pending:['Pending authorizations','clock','Find transactions waiting for your treasury signature.'],
  history:['Transaction history','history','Inspect previous authorized operations and their outcomes.'],

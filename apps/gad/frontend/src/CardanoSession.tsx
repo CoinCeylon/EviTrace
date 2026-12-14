@@ -81,7 +81,7 @@ export function CardanoSession() {
 
     const [ready, setReady] = useState(false)
     const [available, setAvailable] = useState(false)
-    const [capabilities, setCapabilities] = useState({ queue: false, signing: false, registry: false })
+    const [capabilities, setCapabilities] = useState({ live:false,delivery:false,queue: false, signing: false, registry: false })
 
     const [busy, setBusy] = useState(false)
     const [message, setMessage] = useState('')
@@ -139,12 +139,12 @@ export function CardanoSession() {
     }, [])
 
     useEffect(() => {
-        setCapabilities({ queue: false, signing: false, registry: false })
+        setCapabilities({ live:false,delivery:false,queue: false, signing: false, registry: false })
         if (!user) return
         let active = true
-        void stagingApi<{ operationQueue: boolean; frontendSigning: boolean; registryActions: boolean }>('/cardano/capabilities')
+        void stagingApi<{ livePreprod?:boolean;delivery?:boolean;operationQueue: boolean; frontendSigning: boolean; registryActions: boolean }>('/cardano/capabilities')
             .then(result => {
-                if (active) setCapabilities({ queue: result.operationQueue === true, signing: result.frontendSigning === true, registry: result.registryActions === true })
+                if (active) setCapabilities({ live:result.livePreprod===true,delivery:result.delivery===true,queue: result.operationQueue === true, signing: result.frontendSigning === true, registry: result.registryActions === true })
             }).catch(() => { /* Fail closed if the server cannot advertise capabilities. */ })
         return () => { active = false }
     }, [user])
@@ -273,7 +273,7 @@ export function CardanoSession() {
                 <p className="practice-note">
                     Staging environment.
                     Real wallet ownership verification.
-                    Live operational transactions are not enabled.
+                    Check transaction permissions after sign-in.
                 </p>
 
                 {error &&
@@ -346,7 +346,7 @@ export function CardanoSession() {
         <header className="staging-top">
             <Brand/>
             <div className="staging-top-right">
-                <span className="staging-env">Cardano staging · No live submission</span>
+                <span className="staging-env">{capabilities.live?'Cardano Preprod · Network enabled':'Cardano staging · No live submission'}</span>
                 <span className="desk-avatar" aria-hidden="true">{labels[user.role].split(' ').map(x=>x[0]).slice(0,2).join('')}</span>
                 <span className="staging-user">{labels[user.role]}<small>{user.user}</small></span>
                 <button disabled={busy} onClick={signOut}>Sign out</button>
@@ -362,14 +362,14 @@ export function CardanoSession() {
                     return <button key={id} aria-current={current===id?'page':undefined} title={label} aria-label={label} onClick={()=>open(id)}><Icon name={icon}/><span>{label}</span></button>
                 })}
             </nav>
-            <div className="staging-side-note"><strong>Staging environment</strong><p>Use testnet wallets only. Live transaction submission is disabled.</p></div>
+            <div className="staging-side-note"><strong>Staging environment</strong><p>Use testnet wallets only. {capabilities.live?'Treasurer submission enabled on Preprod.':'Live transaction submission is disabled.'}</p></div>
         </aside>
         <main className="staging-main">
             <div className="staging-heading"><div><p className="staging-eyebrow">GAD / {labels[user.role]}</p><h1>{title}</h1><p className="muted">{description}</p></div></div>
             <div className="staging-status-grid">
                 <div className="staging-stat"><span><Icon name="users"/>Institutional account</span><strong className="staging-ok">Verified</strong><small>{user.user}</small></div>
                 <div className="staging-stat"><span><Icon name="wallet"/>Wallet ownership</span><strong className={grant?'staging-ok':'staging-warn'}>{grant?'Verified':'Verification required'}</strong><small>{grant?'Expires '+new Date(grant.expiresAt).toLocaleTimeString():'Registered 1AM wallet'}</small></div>
-                <div className="staging-stat"><span><Icon name="lock"/>Cardano operations</span><strong>{capabilities.signing?'Authorized signing':'Signing disabled'}</strong><small>No live submission</small></div>
+                <div className="staging-stat"><span><Icon name="lock"/>Cardano operations</span><strong>{capabilities.signing?'Authorized signing':'Signing disabled'}</strong><small>{capabilities.live?'Preprod only':'No live submission'}</small></div>
                 <div className="staging-stat"><span><Icon name="check"/>Verification scope</span><strong>Cardano only</strong><small>No zero-knowledge proofs</small></div>
             </div>
             <section className={'desk-access'+(grant?' granted':'')}>
@@ -380,10 +380,10 @@ export function CardanoSession() {
             </section>
             {error&&<p className="err staging-alert" role="alert">{error}</p>}
             {current==='home'&&<Overview role={user.role} open={open}/>}
-            {current==='issuance'&&<section className="flow-steps"><strong>1 · Supervisor approval</strong><strong>2 · Examiner recording draft</strong><strong>3 · Cardano confirmation</strong><strong>4 · Release unavailable</strong></section>}
-            {['issued','reports'].includes(current)&&<section className="staging-panel desk-empty"><Icon name="lock"/><strong>Final release unavailable</strong><p>This staging service cannot issue or list released reports. Review copies are confidential and unissued.</p></section>}
+            {current==='issuance'&&<section className="flow-steps"><strong>1 · Supervisor approval</strong><strong>2 · Examiner recording draft</strong><strong>3 · Cardano confirmation</strong><strong>4 · {capabilities.delivery?'Scoped Police B delivery':'Delivery not configured'}</strong></section>}
+            {['issued','reports'].includes(current)&&<section className="staging-panel desk-empty"><Icon name="lock"/><strong>Release list unavailable</strong><p>Check recorded report delivery with Police B. This page has no release history feed. Review copies are confidential and unissued.</p></section>}
             {grant&&workspace&&<div className="staging-panel"><CardanoRoleWorkspace page={current} key={current+grant.verifiedAt} api={stagingApi} user={user} disabled={busy} registryActions={capabilities.registry}/></div>}
-            {grant&&transactionPage&&<div className="staging-panel"><CardanoOperationReview view={current} key={current+grant.verifiedAt} api={stagingApi} account={user} queueEnabled={capabilities.queue} signingEnabled={capabilities.signing} disabled={busy}/></div>}
+            {grant&&transactionPage&&<div className="staging-panel"><CardanoOperationReview live={capabilities.live} delivery={capabilities.delivery} view={current} key={current+grant.verifiedAt} api={stagingApi} account={user} queueEnabled={capabilities.queue} signingEnabled={capabilities.signing} disabled={busy}/></div>}
             {identityPage&&<section className="staging-panel"><h2>Registered identity</h2><dl className="staging-details"><dt>Account</dt><dd>{user.user}</dd><dt>Role</dt><dd>{labels[user.role]}</dd><dt>Payment key (last verified)</dt><dd className="mono gad-hash">{grant?.paymentKeyHash||'Not verified'}</dd><dt>Authorization expiry</dt><dd>{grant?new Date(grant.expiresAt).toLocaleString():'Not verified'}</dd><dt>Operation queue</dt><dd>{capabilities.queue?'Available':'Unavailable'}</dd><dt>Registry actions</dt><dd>{capabilities.registry?'Available when authorized':'Disabled'}</dd></dl><p className="practice-note">No simulated confirmations are used by this workspace. A confirmed institutional Registry and trusted ledger provider are required for live operations.</p></section>}
         </main>
     </div>

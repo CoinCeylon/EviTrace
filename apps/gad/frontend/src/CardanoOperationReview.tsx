@@ -49,6 +49,7 @@ export function CardanoOperationReview({
     api,
     disabled = false,
     account,
+    live=false, delivery=false,
     view='transactions',
     queueEnabled = false,
     signingEnabled = false
@@ -56,6 +57,8 @@ export function CardanoOperationReview({
     api: Api
     disabled?: boolean
     account: SigningAccount
+    live?:boolean
+    delivery?:boolean
     view?: string
     queueEnabled?: boolean
     signingEnabled?: boolean
@@ -144,6 +147,26 @@ export function CardanoOperationReview({
         }
     }
 
+    async function perform(action:'prepare'|'submit'|'reconcile'|'deliver'){
+        if(!live||disabled||lock.current)return
+        const id=action==='prepare'?operationId.trim():operation?.operationId
+        if(!id||!(/^[A-Za-z0-9_-]{1,128}$/).test(id))return
+        const tx=operation?.transactionId
+        const prompt=action==='prepare'?'Reserve testnet inputs and prepare this draft?':
+            action==='submit'?'Broadcast this signed transaction ONCE on Cardano Preprod?':
+            'Send the confirmed receipt or approved report metadata to Police B?'
+        if(action!=='reconcile'&&!window.confirm(prompt+'\n'+id+(action==='prepare'?'':'\n'+tx)))return
+        lock.current=true
+        setError('');setMessage('');setBusy(true);setQueue(null);setConfirmedReview(false);setOperation(null)
+        try{
+            const result=await api<{status:string}>('/cardano/live/'+id+'/'+action,action==='prepare'?{}:{transactionId:tx})
+            setOperationId(id)
+            setMessage(result.status+' · '+id+(action==='deliver'?' · Verify receipt with Police B.':' · Review the operation again for the next step.'))
+        }catch{
+            setError('Action incomplete or result unknown. Reload the operation. Check confirmation before any resend.')
+        }finally{lock.current=false;setBusy(false)}
+    }
+
     async function approve() {
         if (lock.current || disabled || !signingEnabled || !confirmedReview || !operation?.canSign) return
         lock.current = true
@@ -195,6 +218,8 @@ export function CardanoOperationReview({
                     <p className="muted">Up to 100 recent candidate records; authorization may narrow this list.</p>
                 </>
             ) : <p className="muted">Operation queue is not available on this server.</p>}
+            {live&&['officer','examiner'].includes(account.role)&&
+                <button disabled={busy||disabled||!operationId.trim()} onClick={()=>void perform('prepare')}>Prepare entered draft on Preprod</button>}
             {message && <p role="status">{message}</p>}
             <form onSubmit={e => {
                 e.preventDefault()
@@ -375,6 +400,15 @@ export function CardanoOperationReview({
                         </>
                     )}
 
+                    {live&&['ACCEPT_EVIDENCE','ASSIGN_EXAMINER','RECORD_REPORT'].includes(operation.operationType)&&<>
+                        {operation.status==='READY_FOR_SUBMISSION'&&account.role==='treasurer'&&
+                            <button className="primary" disabled={busy||disabled} onClick={()=>void perform('submit')}>Submit signed transaction to Preprod</button>}
+                        {['SUBMITTING','SUBMITTED','RECONCILIATION_REQUIRED','CONFIRMED'].includes(operation.status)&&
+                            <button disabled={busy||disabled} onClick={()=>void perform('reconcile')}>Check confirmation and apply</button>}
+                        {delivery&&operation.status==='APPLIED'&&((operation.operationType==='ACCEPT_EVIDENCE'&&account.role==='officer')||
+                            (operation.operationType==='RECORD_REPORT'&&account.role==='supervisor'))&&
+                            <button disabled={busy||disabled} onClick={()=>void perform('deliver')}>Send {operation.operationType==='ACCEPT_EVIDENCE'?'receipt':'report metadata'} to Police B</button>}
+                    </>}
                     {operation.canSign && signingEnabled && operation.review ? (
                         <>
                             <label><input type="checkbox" checked={confirmedReview}

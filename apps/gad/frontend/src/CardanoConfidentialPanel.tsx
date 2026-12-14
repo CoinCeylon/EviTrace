@@ -108,7 +108,7 @@ export function CardanoConfidentialPanel({api,transferId,role,disabled,onChanged
                     <button disabled={locked} onClick={()=>review('approve')}>Approve exact report version</button>
                     <button disabled={locked||!comment.trim()} onClick={()=>review('return')}>Return for correction</button>
                 </>}
-                <p>Final issuance requires exact approved report, verified Cardano signatures and confirmed report commitment. This workspace cannot issue a final report.</p>
+                <p>Final issuance requires exact approved report, verified Cardano signatures and confirmed report commitment. Internal PDF copies remain unissued.</p>
             </>}
         </>}
     </section>

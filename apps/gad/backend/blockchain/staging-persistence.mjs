@@ -435,6 +435,20 @@ export function openPersistentStaging({
         }
         confidentialKey?.fill(0);
         return Object.freeze({
+            treasuryAddress:bindings.find(b=>b.role==='treasurer')?.address,
+            listOperationIds:createOperationIndex(db),
+            checkActiveWallet,
+            reviewedAcceptance(id){
+                const ingress=privateRecords?.latest(id,'ingress')?.envelope
+                const inspection=privateRecords?.latest(id,'inspection')
+                const receipt=receipts.get(id)
+                if(!ingress||!inspection||!receipt||inspection.condition!=='INTACT'||
+                    inspection.sealNumber!==ingress.expectedSeal||receipt.assetUnit!==ingress.assetUnit||
+                    receipt.officerKeyHash!==inspection.paymentKeyHash)return null
+                const eventCommitment=privateRecords.commitEvent(['ACCEPT_EVIDENCE',id,receipt.assetUnit,ingress.evidenceRef,inspection])
+                return eventCommitment===receipt.eventCommitment?
+                    {assetUnit:receipt.assetUnit,evidenceReference:ingress.evidenceRef,eventCommitment}:null
+            },
             openPeerStore: () => createPeerStore({db,receipts,records:privateRecords}),
             notificationOutbox,
             deployment,

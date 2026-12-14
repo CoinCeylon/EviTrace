@@ -12,6 +12,6 @@ export function CardanoDraftPanel({api,transferId,role,disabled,onChanged}:{api:
         {role==='officer'&&<><p>Verified expected seal: {data.expectedSeal??'Not available'}</p>{data.canAccept&&<button disabled={locked} onClick={()=>create('accept',{inspectionVersion:data.inspectionVersion})}>Create acceptance draft</button>}{data.canAssign&&<><label>Assigned Examiner<select value={target} onChange={e=>setTarget(e.target.value)} disabled={locked}><option value="">Select active Examiner</option>{data.examiners.map(x=><option key={x.userId} value={x.userId}>{x.userId}</option>)}</select></label><button disabled={locked||!target} onClick={()=>create('assign',{examinerUserId:target})}>Create assignment draft</button></>}</>}
         {role==='examiner'&&data.canRecordReport&&<button disabled={locked} onClick={()=>create('report',{reportVersion:data.reportVersion})}>Create approved report recording draft</button>}
         {Object.entries(data.linked).map(([action,op])=>op&&<p key={action}>{action}: <span className="mono gad-hash">{op}</span></p>)}
-        <p className="muted">Drafts are local only. Funded preparation and signing are disabled pending the shared deployment and commitment protocol.</p>
+        <p className="muted">A draft does not move custody. When Preprod is enabled, copy the operation ID into Transaction review to prepare it.</p>
     </>}</section>
 }
