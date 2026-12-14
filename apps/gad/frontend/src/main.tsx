@@ -20,6 +20,7 @@ import { AssignmentDesk, ExaminerDashboard, SupervisorDashboard } from './RoleDa
 import { PracticeSignIn, RecipientWorkspace } from './GadSession'
 import { api, mutate, getFile, encodeFile, type Row, type User } from './gadBackend'
 import { type Receipt, type Attachment, type Transaction } from './gadServices'
+import './desk.css'
 
 type Page = 'inbox' | 'queue' | 'reports'
 type Tab = Status | 'all'

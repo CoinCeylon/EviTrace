@@ -248,16 +248,17 @@ export function CardanoOperationReview({
                         <dd>{operation.subjectId}</dd>
 
                         <dt>Transaction status</dt>
-                        <dd>{operation.status}</dd>
+                        <dd><strong className="desk-status">{operation.status.replaceAll("_"," ")}</strong></dd>
 
                         <dt>Transaction ID</dt>
                         <dd className="mono gad-hash">
                             {operation.transactionId}
+                            <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(operation.transactionId);setMessage('Transaction ID copied.')}catch{setError('Copy unavailable. Select the transaction ID to copy it manually.')}}}>Copy ID</button>
                         </dd>
 
                         <dt>Signatures</dt>
                         <dd>
-                            {operation.signatureCount}
+                            <progress aria-label="Collected signatures" value={operation.signatureCount} max={operation.requiredSignatureCount||1}/> {operation.signatureCount}
                             {' / '}
                             {operation.requiredSignatureCount}
                         </dd>

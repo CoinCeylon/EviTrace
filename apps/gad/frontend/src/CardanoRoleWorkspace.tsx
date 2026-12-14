@@ -1,3 +1,4 @@
+import {Icon} from './RoleUi'
 import { CardanoDraftPanel } from './CardanoDraftPanel'
 import { CardanoConfidentialPanel } from './CardanoConfidentialPanel'
 import { useRef, useState } from 'react'
@@ -11,6 +12,8 @@ type Workspace = {role:string;transfers:Transfer[];examinations:Exam[];accounts:
 const readable=(status:string|null|undefined)=>status?.replaceAll('_',' ').toLowerCase() || 'Not available'
 
 export function CardanoRoleWorkspace({api,user,disabled,registryActions}:{api:Api;user:User;disabled:boolean;registryActions:boolean}) {
+    const [search,setSearch]=useState('')
+    const [filter,setFilter]=useState('')
     const [data,setData]=useState<Workspace|null>(null)
     const [busy,setBusy]=useState(false)
     const [error,setError]=useState('')
@@ -45,15 +48,21 @@ export function CardanoRoleWorkspace({api,user,disabled,registryActions}:{api:Ap
         void run(async()=>{await api('/cardano/registry/requests/'+encodeURIComponent(registryId.trim())+'/prepare',{});setMessage('Preparation response received. Review the operation in the transaction panel.');await reload()})
     }
     const locked=busy||disabled
+    const matches = (data?.transfers||[]).filter(t=>(!filter||t.status===filter)&&[t.transferId,t.assetUnit,t.operationId].some(v=>String(v??'').toLowerCase().includes(search.trim().toLowerCase())))
     return <section className="gad-extra">
-        <h3>Institutional work queue</h3>
-        <p className="muted">Persisted staging records only. No example transfers or simulated confirmations.</p>
-        <button disabled={locked} onClick={()=>void run(reload)}>{busy?'Working…':'Load / refresh workspace'}</button>
+        <div className="desk-row"><div><h3>Institutional work queue</h3>
+            <p className="muted">{data?'Showing records available to your role.':'Load your workspace to check for assigned records.'}</p></div>
+            <button className="primary" disabled={locked} onClick={()=>void run(reload)}><Icon name="refresh"/>{busy?'Loading…':data?'Refresh workspace':'Load workspace'}</button>
+        </div>
         {error&&<p className="err" role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
         {data&&<>
             {user.role==='officer'&&<>
-                <h4>Verified incoming evidence</h4>
-                {data.transfers.length===0?<p>No verified transfers in staging.</p>:data.transfers.map(item=><article className="gad-extra" key={item.transferId}>
+                <h4>Verified incoming evidence · {matches.length}</h4>
+                {data.transfers.length>0&&<div className="desk-filter">
+                    <input type="search" aria-label="Search incoming evidence" placeholder="Search transfer, asset or operation ID" value={search} onChange={e=>setSearch(e.target.value)}/>
+                    <select aria-label="Transfer status" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">All statuses</option>{[...new Set(data.transfers.map(t=>t.status))].map(x=><option key={x} value={x}>{readable(x)}</option>)}</select>
+                </div>}
+                {matches.length===0?<div className="desk-empty"><Icon name="inbox"/>{data.transfers.length?<><strong>No matching transfers</strong><button onClick={()=>{setFilter('');setSearch('')}}>Clear filters</button></>:<><strong>No verified transfers yet</strong><p>Police B transfers appear here after the signed handoff is verified.</p></>}</div>:matches.map(item=><article className="gad-extra" key={item.transferId}>
                     <strong>{item.transferId}</strong><p>{readable(item.status)}</p>
                     <details><summary>Evidence asset identity</summary><p className="mono gad-hash">{item.assetUnit}</p></details>
                     <p>Custody operation: {item.operationId||'Not requested'} · {readable(item.operationStatus)}</p>
@@ -65,7 +74,7 @@ export function CardanoRoleWorkspace({api,user,disabled,registryActions}:{api:Ap
             {(user.role==='examiner'||user.role==='supervisor')&&<>
                 <h4>{user.role==='examiner'?'My examinations':'Institutional examination overview'}</h4>
                 {data.registry&&<p>Registry: {readable(data.registry.status)}</p>}
-                {data.examinations.length===0?<p>No accessible examinations.</p>:data.examinations.map(item=><article className="gad-extra" key={item.transferId}>
+                {data.examinations.length===0?<div className="desk-empty"><Icon name="file"/><strong>No examinations available</strong><p>Refresh the workspace after a new assignment or approval.</p></div>:data.examinations.map(item=><article className="gad-extra" key={item.transferId}>
                     <strong>{item.transferId}</strong><p>{readable(item.status)}</p>
                     <p>Assignment: {item.assignmentOperationId||'None'} · {readable(item.assignmentStatus)}</p>
                     <p>Report: {item.reportOperationId||'Not requested'} · {readable(item.reportStatus)}</p>
