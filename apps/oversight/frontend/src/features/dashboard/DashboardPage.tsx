@@ -106,10 +106,7 @@ export function DashboardPage() {
         }
       />
 
-      <div className="mb-6 border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-        <span className="font-semibold">Development / Demo:</span>{' '}
-        Database-backed demonstration data only. Institution connectivity and verification states are not live measurements.
-      </div>
+      
 
       {lastRetrieved && (
         <p className="mb-4 text-xs text-slate-500">
