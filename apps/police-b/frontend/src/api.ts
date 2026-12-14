@@ -3,7 +3,10 @@ import type {
   CustodyEvent,
   EvidenceItem,
   HealthResponse,
+  PeerInstitution,
   PrepareOperationResponse,
+  StationRole,
+  StationUser,
   TransactionOperation,
   WalletConnectResponse,
 } from './types';
@@ -22,8 +25,38 @@ export const STATION_CONFIG = {
     .filter(Boolean),
 };
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${STATION_CONFIG.apiBaseUrl}${path}`, init);
+const TOKEN_STORAGE_KEY = `evitrace_token_${STATION_CONFIG.institutionId}`;
+
+export function getStoredToken(): string | null {
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+export function setStoredToken(token: string | null): void {
+  if (token) {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  }
+}
+
+async function requestJson<T>(
+  path: string,
+  init?: RequestInit,
+  withAuth = true
+): Promise<T> {
+  const headers = new Headers(init?.headers || {});
+  if (withAuth) {
+    const token = getStoredToken();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+  }
+
+  const response = await fetch(`${STATION_CONFIG.apiBaseUrl}${path}`, {
+    ...init,
+    headers,
+  });
+
   const data = (await response.json().catch(() => ({}))) as Record<
     string,
     unknown
@@ -41,11 +74,93 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function fetchHealth() {
-  return requestJson<HealthResponse>('/api/health');
+  return requestJson<HealthResponse>('/api/health', undefined, false);
+}
+
+export function loginStationUser(username: string, password: string) {
+  return requestJson<{ token: string; user: StationUser }>(
+    '/api/auth/login',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    },
+    false
+  );
+}
+
+export function fetchCurrentUser() {
+  return requestJson<{ user: StationUser }>('/api/auth/me');
+}
+
+export function fetchStationUsers() {
+  return requestJson<{ users: StationUser[] }>('/api/auth/users');
+}
+
+export function createStationUser(payload: {
+  username: string;
+  full_name: string;
+  role: StationRole;
+  password: string;
+  bound_key_hash?: string;
+}) {
+  return requestJson<{ user: StationUser }>('/api/auth/users', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateStationUser(
+  userId: string,
+  payload: {
+    full_name?: string;
+    role?: StationRole;
+    bound_key_hash?: string | null;
+    is_active?: boolean;
+    password?: string;
+  }
+) {
+  return requestJson<{ user: StationUser }>(
+    `/api/auth/users/${encodeURIComponent(userId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function fetchPeerInstitutions() {
+  return requestJson<{ institutions: PeerInstitution[] }>(
+    '/api/auth/institutions'
+  );
+}
+
+export function upsertPeerInstitution(payload: {
+  institution_id: string;
+  institution_name: string;
+  api_url: string;
+  api_key?: string;
+}) {
+  return requestJson<{ institution: PeerInstitution }>(
+    '/api/auth/institutions',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
 }
 
 export function fetchBlockchainStatus() {
   return requestJson<BlockchainStatusResponse>('/api/blockchain/status');
+}
+
+export function fetchOperationsList() {
+  return requestJson<{ count: number; operations: TransactionOperation[] }>(
+    '/api/blockchain/operations'
+  );
 }
 
 export function fetchEvidenceList() {
@@ -114,14 +229,16 @@ export function receiveTransfer(
 export function verifyWalletWithBackend(payload: {
   cardanoAddress: string;
   cardanoNetworkId: number;
-  midnightAddress?: string;
-  midnightConnection?: { status: string; networkId: string };
 }) {
-  return requestJson<WalletConnectResponse>('/api/wallet/connect', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  return requestJson<WalletConnectResponse>(
+    '/api/wallet/connect',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    false
+  );
 }
 
 export function prepareInitializeRegistry(initialSupervisorKeyHash: string) {
@@ -131,6 +248,17 @@ export function prepareInitializeRegistry(initialSupervisorKeyHash: string) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ initial_supervisor: initialSupervisorKeyHash }),
+    }
+  );
+}
+
+export function prepareUpdateSupervisor(newSupervisorKeyHash: string) {
+  return requestJson<PrepareOperationResponse>(
+    '/api/blockchain/registry/update',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ new_supervisor: newSupervisorKeyHash }),
     }
   );
 }

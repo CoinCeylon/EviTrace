@@ -1,6 +1,8 @@
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import { query } from './config/db.js';
+import { requireAuth, requireRole } from './middleware/authMiddleware.js';
+import authRoutes from './routes/authRoutes.js';
 import evidenceRoutes from './routes/evidenceRoutes.js';
 import blockchainRoutes from './routes/blockchainRoutes.js';
 import interInstitutionRoutes from './routes/interInstitutionRoutes.js';
@@ -35,8 +37,37 @@ app.get('/api/health', async (_req: Request, res: Response) => {
   }
 });
 
-app.use('/api/evidence', evidenceRoutes);
-app.use('/api/blockchain', blockchainRoutes);
+function enforceEvidenceRole(req: Request, res: Response, next: NextFunction): void {
+  if (req.method === 'GET') {
+    next();
+    return;
+  }
+  requireRole('OFFICER', 'SUPERVISOR')(req, res, next);
+}
+
+function enforceBlockchainRole(req: Request, res: Response, next: NextFunction): void {
+  if (req.method === 'GET') {
+    next();
+    return;
+  }
+  if (req.path === '/registry/initialize') {
+    requireRole('ADMIN')(req, res, next);
+    return;
+  }
+  if (req.path === '/registry/update') {
+    requireRole('SUPERVISOR', 'ADMIN')(req, res, next);
+    return;
+  }
+  if (req.path.startsWith('/evidence/')) {
+    requireRole('OFFICER', 'SUPERVISOR')(req, res, next);
+    return;
+  }
+  next();
+}
+
+app.use('/api/auth', authRoutes);
+app.use('/api/evidence', requireAuth, enforceEvidenceRole, evidenceRoutes);
+app.use('/api/blockchain', requireAuth, enforceBlockchainRole, blockchainRoutes);
 app.use('/api/inter-institution', interInstitutionRoutes);
 app.use('/api/oversight', oversightRoutes);
 app.use('/api/wallet', walletRoutes);

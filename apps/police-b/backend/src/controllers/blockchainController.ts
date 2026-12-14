@@ -208,3 +208,15 @@ export async function handleReconcileOperation(req: Request, res: Response) {
     res.status(400).json({ error: message });
   }
 }
+export async function handleListOperations(_req: Request, res: Response) {
+  const opRes = await pool.query(
+    `SELECT operation_id, operation_type, evidence_id, event_id,
+            unsigned_tx_cbor, signed_tx_cbor, expected_tx_id, submitted_tx_id,
+            required_signers, collected_signatures, expected_state, status,
+            last_error, created_at, updated_at
+     FROM transaction_operations
+     ORDER BY created_at DESC
+     LIMIT 50`
+  );
+  res.json({ count: opRes.rowCount ?? 0, operations: opRes.rows });
+}

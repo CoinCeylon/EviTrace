@@ -4,6 +4,7 @@ import {
   handleAttachWitness,
   handleGetOperation,
   handleInitializeRegistry,
+  handleListOperations,
   handlePrepareAcceptTransfer,
   handlePrepareInitiateTransfer,
   handlePrepareRegisterEvidence,
@@ -15,6 +16,7 @@ import {
 const router = Router();
 
 router.get('/status', getBlockchainStatus);
+router.get('/operations', handleListOperations);
 router.post('/registry/initialize', handleInitializeRegistry);
 router.post('/registry/update', handleUpdateSupervisor);
 router.post('/evidence/:id/register', handlePrepareRegisterEvidence);

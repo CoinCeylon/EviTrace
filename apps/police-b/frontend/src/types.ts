@@ -1,3 +1,23 @@
+export type StationRole = 'ADMIN' | 'SUPERVISOR' | 'OFFICER' | 'TREASURY';
+
+export interface StationUser {
+  user_id: string;
+  username: string;
+  full_name: string;
+  role: StationRole;
+  bound_key_hash: string | null;
+  is_active: boolean;
+  institution_id?: string;
+  created_at?: string;
+}
+
+export interface PeerInstitution {
+  institution_id: string;
+  institution_name: string;
+  api_url: string;
+  created_at: string;
+}
+
 export interface HealthResponse {
   status: string;
   institutionID?: string;

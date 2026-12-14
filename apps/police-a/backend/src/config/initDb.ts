@@ -1,4 +1,11 @@
+import crypto from 'node:crypto';
 import { query } from './db.js';
+
+function hashSeedPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
 
 export async function initDb(): Promise<void> {
   await query(`
@@ -155,5 +162,102 @@ export async function initDb(): Promise<void> {
     );
   `);
 
-  console.log(`[${process.env.INSTITUTION_ID}] Database tables verified/created.`);
+  await query(`
+    CREATE TABLE IF NOT EXISTS station_users (
+      user_id VARCHAR(64) PRIMARY KEY,
+      username VARCHAR(64) UNIQUE NOT NULL,
+      full_name VARCHAR(150) NOT NULL,
+      role VARCHAR(32) NOT NULL
+        CHECK (role IN ('ADMIN', 'SUPERVISOR', 'OFFICER', 'TREASURY')),
+      password_hash TEXT NOT NULL,
+      bound_key_hash VARCHAR(64),
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+
+  const instId = (process.env.INSTITUTION_ID || 'POLICE_A').toUpperCase();
+  const isPoliceB = instId === 'POLICE_B';
+
+  const seedUsers = isPoliceB
+    ? [
+        {
+          userId: 'USR-PB-ADMIN',
+          username: 'admin',
+          fullName: 'Chief Admin Jayawardena (Police B)',
+          role: 'ADMIN',
+          password: process.env.DEFAULT_ADMIN_PASSWORD || 'Admin@2026',
+          boundKeyHash: '697c41a12fd544940ac5955304031cc0d2da6693a97021de7ffe58e7',
+        },
+        {
+          userId: 'USR-PB-SUP',
+          username: 'supervisor',
+          fullName: 'ASP Wickramasinghe (Police B)',
+          role: 'SUPERVISOR',
+          password: process.env.DEFAULT_SUPERVISOR_PASSWORD || 'Supervisor@2026',
+          boundKeyHash: '4f6ec893be619364ecd8aec061813f8a306b3bf42e17e19692f1ea77',
+        },
+        {
+          userId: 'USR-PB-OFF',
+          username: 'officer',
+          fullName: 'Sergeant Perera (Police B)',
+          role: 'OFFICER',
+          password: process.env.DEFAULT_OFFICER_PASSWORD || 'Officer@2026',
+          boundKeyHash: '31388315b5a74822fece0f600664907592f936206db77cdf53cc12a3',
+        },
+        {
+          userId: 'USR-PB-TRS',
+          username: 'treasury',
+          fullName: 'Treasury Officer Karunaratne (Police B)',
+          role: 'TREASURY',
+          password: process.env.DEFAULT_TREASURY_PASSWORD || 'Treasury@2026',
+          boundKeyHash: '0598d1acc6cbb41e0fa9b302cf01b1b64221ec2671f6c7f9eecd664b',
+        },
+      ]
+    : [
+        {
+          userId: 'USR-PA-ADMIN',
+          username: 'admin',
+          fullName: 'Chief Admin Senanayake (Police A)',
+          role: 'ADMIN',
+          password: process.env.DEFAULT_ADMIN_PASSWORD || 'Admin@2026',
+          boundKeyHash: '3a0822c2c8d438d5547bb702bba9f982392a7fd0cf07429dff8f0936',
+        },
+        {
+          userId: 'USR-PA-SUP',
+          username: 'supervisor',
+          fullName: 'ASP Bandara (Police A)',
+          role: 'SUPERVISOR',
+          password: process.env.DEFAULT_SUPERVISOR_PASSWORD || 'Supervisor@2026',
+          boundKeyHash: 'd5d5615399532205cd944f6254b67cfd15f61ec22f91e84d59a69de8',
+        },
+        {
+          userId: 'USR-PA-OFF',
+          username: 'officer',
+          fullName: 'Inspector Silva (Police A)',
+          role: 'OFFICER',
+          password: process.env.DEFAULT_OFFICER_PASSWORD || 'Officer@2026',
+          boundKeyHash: '1675e5349a3cdac62ff481b5e269fda36b70622ac582bf5e8c102daf',
+        },
+        {
+          userId: 'USR-PA-TRS',
+          username: 'treasury',
+          fullName: 'Treasury Officer Dias (Police A)',
+          role: 'TREASURY',
+          password: process.env.DEFAULT_TREASURY_PASSWORD || 'Treasury@2026',
+          boundKeyHash: '7df9fa18b9112c66051411d043ea1e7de0e7ee0a3df3fa8826d292ac',
+        },
+      ];
+
+  for (const u of seedUsers) {
+    await query(
+      `INSERT INTO station_users (user_id, username, full_name, role, password_hash, bound_key_hash)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (username) DO NOTHING`,
+      [u.userId, u.username, u.fullName, u.role, hashSeedPassword(u.password), u.boundKeyHash]
+    );
+  }
+
+  console.log(`[${process.env.INSTITUTION_ID}] Database tables & station users verified/created.`);
 }
