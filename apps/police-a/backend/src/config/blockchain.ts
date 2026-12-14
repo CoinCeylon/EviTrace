@@ -45,10 +45,12 @@ function resolveDeploymentPath(): string | null {
     }
 
     const candidates = [
-        path.resolve(process.cwd(), 'cardano-deployment.json'),
+        path.resolve(__dirname, '../../../../../deployments/cardano-deployment.json'),
+        path.resolve(__dirname, '../../../../../cardano-deployment.json'),
         path.resolve(process.cwd(), 'deployments/cardano-deployment.json'),
-        path.resolve(process.cwd(), '../../cardano-deployment.json'),
+        path.resolve(process.cwd(), 'cardano-deployment.json'),
         path.resolve(process.cwd(), '../../deployments/cardano-deployment.json'),
+        path.resolve(process.cwd(), '../../cardano-deployment.json'),
     ];
 
     return candidates.find((p) => fs.existsSync(p)) ?? null;
