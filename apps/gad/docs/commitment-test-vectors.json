@@ -1,0 +1,70 @@
+{
+  "note": "Synthetic test vectors only; never use fixed salts for real evidence. Report and event ID examples do not define team identity mapping. Legacy comparison is illustrative, not an accepted fallback.",
+  "vectors": [
+    {
+      "domain": "evitrace:evidence:v1",
+      "payload": {
+        "evidence_id": "EV-TEST",
+        "evidence_type": "Fictional",
+        "file_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "seal_ref": "SEAL-TEST"
+      },
+      "salt": "0000000000000000000000000000000000000000000000000000000000000000",
+      "canonicalJson": "{\"evidence_id\":\"EV-TEST\",\"evidence_type\":\"Fictional\",\"file_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"seal_ref\":\"SEAL-TEST\"}",
+      "commitment": "f09633c231afbf7b1ca73581df95e2435c96c731368f1b9aaea4bd36a791a7d1",
+      "legacyBracesFreeComparison": "4f424c10992ebbd19b8e3db75a57e3816bb61d6ff0ecead9999ff4da3ce20dcc"
+    },
+    {
+      "domain": "evitrace:case-link:v1",
+      "payload": {
+        "case_id": "CASE-TEST",
+        "evidence_id": "EV-TEST",
+        "seed_output_index": 0,
+        "seed_tx_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "salt": "0000000000000000000000000000000000000000000000000000000000000000",
+      "canonicalJson": "{\"case_id\":\"CASE-TEST\",\"evidence_id\":\"EV-TEST\",\"seed_output_index\":0,\"seed_tx_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}",
+      "commitment": "922c027c03c9e503eba7a828028fa3df7d388ce44094992a0bb0310c4f332598",
+      "legacyBracesFreeComparison": "444e520c1bb206b675c55f87157a20beb0fe1da6e7016968d86b97a6c5c6ae62"
+    },
+    {
+      "domain": "evitrace:event:v1",
+      "payload": {
+        "event_id": "EVT-TEST",
+        "event_type": "TRANSFER_INITIATED",
+        "evidence_id": "EV-TEST",
+        "from_institution": "police-b",
+        "to_institution": "gad"
+      },
+      "salt": "0000000000000000000000000000000000000000000000000000000000000000",
+      "canonicalJson": "{\"event_id\":\"EVT-TEST\",\"event_type\":\"TRANSFER_INITIATED\",\"evidence_id\":\"EV-TEST\",\"from_institution\":\"police-b\",\"to_institution\":\"gad\"}",
+      "commitment": "31dfe135cdacf7b407afa82a1b6fc3886457b13ec6917a0fe8e1349c3872e779",
+      "legacyBracesFreeComparison": "4d1e92f86fa5b8fcf9f2d5ca36b5b8859c19e9b7333ba8660edc818192f724b1"
+    },
+    {
+      "domain": "evitrace:event:v1",
+      "payload": {
+        "event_id": "GAD-TEST",
+        "event_type": "TRANSFER_RECEIVED",
+        "evidence_id": "EV-TEST",
+        "to_institution": "gad"
+      },
+      "salt": "0000000000000000000000000000000000000000000000000000000000000000",
+      "canonicalJson": "{\"event_id\":\"GAD-TEST\",\"event_type\":\"TRANSFER_RECEIVED\",\"evidence_id\":\"EV-TEST\",\"to_institution\":\"gad\"}",
+      "commitment": "37439521e74e87e41dddcfd6984d2aa335910b4ffadae202b40c430fb35a71ad",
+      "legacyBracesFreeComparison": "c2e43f7a6677bda372f8291610ea4411f94c9a7836fb90d958d454827b8d5a91"
+    },
+    {
+      "domain": "evitrace:report:v1",
+      "payload": {
+        "evidence_id": "EV-TEST",
+        "examiner_id": "EX-TEST",
+        "report_file_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "salt": "0000000000000000000000000000000000000000000000000000000000000000",
+      "canonicalJson": "{\"evidence_id\":\"EV-TEST\",\"examiner_id\":\"EX-TEST\",\"report_file_hash\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}",
+      "commitment": "414a80b0f2e541e86de80883b21a365a39f8e8020b47dfd1717dcbc952aecb3a",
+      "legacyBracesFreeComparison": "e71d0ee73fdc978fb1bbe821bdcf933839d868f4403a2494b473f935e1e45450"
+    }
+  ]
+}

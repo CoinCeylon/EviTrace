@@ -1,3 +1,4 @@
+import { CardanoSession } from './CardanoSession'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { IssuedReport, type Examination } from './ExaminationQueueItem'
@@ -19,6 +20,7 @@ import { AssignmentDesk, ExaminerDashboard, SupervisorDashboard } from './RoleDa
 import { PracticeSignIn, RecipientWorkspace } from './GadSession'
 import { api, mutate, getFile, encodeFile, type Row, type User } from './gadBackend'
 import { type Receipt, type Attachment, type Transaction } from './gadServices'
+import './desk.css'
 
 type Page = 'inbox' | 'queue' | 'reports'
 type Tab = Status | 'all'
@@ -404,4 +406,9 @@ function Root(){
  return user.role==='officer'?<App officerRef={user.user} onSignOut={endSession} onWallet={onWallet}/>:user.role==='examiner'?<ExaminerDashboard key={user.user} user={user} onSignOut={signOut} onWallet={onWallet}/>:<SupervisorDashboard key={user.user} user={user} onSignOut={signOut} onWallet={onWallet}/>
 
 }
-createRoot(document.getElementById('root')!).render(<Root />)
+const stagingPath =
+    location.pathname.replace(/\/$/, '') === '/cardano-staging'
+
+createRoot(document.getElementById('root')!).render(
+    stagingPath ? <CardanoSession /> : <><div className="practice-environment-banner" role="note">PRACTICE ONLY · Fictional evidence and simulated blockchain confirmations · Do not use real evidence or wallet credentials.</div><Root /></>
+)

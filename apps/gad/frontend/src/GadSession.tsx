@@ -1,3 +1,4 @@
+import { Brand, PasswordField } from './Desk'
 import {useEffect,useState,type FormEvent} from 'react'
 import {api,getFile,type User} from './gadBackend'
 import {FileActions,CheckCopy} from './GadPanels'
@@ -19,7 +20,7 @@ export function PracticeSignIn({onSignIn,message}:{onSignIn:(u:User)=>void;messa
   try{onSignIn(await api<User>('/auth/login',{user,password}))}catch(e){setError(String(e))}finally{setBusy(false)}
  }
  return <main className="gad-login"><section className="card">
-  <h1>EviTrace · GAD</h1><h2>Local demo sign-in</h2>
+  <Brand/><h1>Sign in</h1><h2>Local demo sign-in</h2>
   <p className="practice-note">Server validates demo credentials. Use fictional evidence only. Default demo password: <code>GadDemo-2026!</code></p>
   {message&&<p role="status">{message}</p>}{error&&<p className="err" role="alert">{error}</p>}
   <form onSubmit={submit}>
@@ -31,7 +32,7 @@ export function PracticeSignIn({onSignIn,message}:{onSignIn:(u:User)=>void;messa
     </select>
    </label>
    {account==='other'&&<label htmlFor="gad-login-user">User ID<input id="gad-login-user" required disabled={busy} value={otherUser} onChange={e=>setOtherUser(e.target.value)} autoComplete="username" placeholder="Enter your account ID"/></label>}
-   <label htmlFor="gad-login-password">Password<input id="gad-login-password" type="password" required disabled={busy} value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password"/></label>
+   <PasswordField required disabled={busy} value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password" />
    <button type="submit" className="primary" disabled={busy||!user||!password}>{busy?'Signing in…':'Sign in'}</button>
   </form>
  </section></main>
