@@ -1,0 +1,71 @@
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 16mm 16mm;
+  }
+
+  body,
+  html,
+  #root {
+    min-width: 0 !important;
+    background: white !important;
+  }
+
+  aside,
+  header,
+  nav,
+  .print\:hidden {
+    display: none !important;
+  }
+
+  main {
+    min-height: 0 !important;
+  }
+
+  .print-report {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    color: #0f172a;
+  }
+
+  .print-report pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border: 1px solid #94a3b8;
+    font-size: 9pt;
+  }
+
+  .print-report section,
+  .print-report header {
+    break-inside: avoid;
+  }
+
+  .print-report pre,
+  .print-report table {
+    break-inside: auto;
+  }
+
+  .print-report table {
+    width: 100%;
+    table-layout: fixed;
+  }
+
+  .print-report thead {
+    display: table-header-group;
+  }
+
+  .print-report tr {
+    break-inside: avoid;
+  }
+
+  .print-report th,
+  .print-report td {
+    overflow-wrap: anywhere;
+  }
+
+  .print-report {
+    font-size: 10pt;
+  }
+}

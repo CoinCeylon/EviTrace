@@ -1,0 +1,414 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum InstitutionType {
+  POLICE
+  GAD
+}
+
+enum InstitutionStatus {
+  ONLINE
+  OFFLINE
+  UNKNOWN
+}
+
+enum UserRole {
+  ADMIN
+  SENIOR_OFFICER
+  AUDITOR
+  REVIEWER
+  READ_ONLY
+}
+
+enum InstitutionKeyStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+  SUPERSEDED
+}
+
+enum SignatureAlgorithm {
+  ED25519
+  HMAC_SHA256
+  UNSPECIFIED
+}
+
+enum EvidenceWorkflowStatus {
+  REGISTERED
+  IN_TRANSIT
+  AWAITING_RECEIPT
+  RECEIVED
+  UNDER_EXAMINATION
+  EXAMINATION_COMPLETE
+  REPORTED
+  STATUS_UNKNOWN
+}
+
+enum EventType {
+  EVIDENCE_REGISTRATION
+  TRANSFER_INITIATION
+  RECEIPT_ACKNOWLEDGEMENT
+  TRANSFER_REJECTION
+  EXAMINATION_START
+  EXAMINATION_COMPLETION
+  REPORT_ISSUANCE
+}
+
+enum TransferStatus {
+  INITIATED
+  SUBMITTED
+  AWAITING_RECEIPT
+  ACCEPTED
+  REJECTED
+  FAILED
+  CANCELLED
+}
+
+enum BlockchainVerificationResult {
+  PENDING
+  CONFIRMED
+  MISMATCH
+  FAILED
+  NOT_FOUND
+  UNABLE_TO_VERIFY
+}
+
+enum BlockchainConfirmationStatus {
+  PENDING
+  CONFIRMED
+  NOT_CONFIRMED
+  UNKNOWN
+}
+
+enum SignatureVerificationResult {
+  VALID
+  INVALID
+  UNKNOWN_KEY
+  REVOKED_KEY
+  EXPIRED_KEY
+  UNABLE_TO_VERIFY
+}
+
+enum AlertCategory {
+  MISSING_ACKNOWLEDGEMENT
+  INVALID_SIGNATURE
+  HASH_MISMATCH
+  INVALID_EVENT_SEQUENCE
+  BLOCKCHAIN_MISMATCH
+  UNKNOWN_SIGNING_KEY
+}
+
+enum AlertSeverity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum AlertStatus {
+  DETECTED
+  ASSIGNED
+  UNDER_REVIEW
+  RESOLVED
+  ESCALATED
+}
+
+enum AlertReviewAction {
+  ASSIGN
+  REQUEST_INFORMATION
+  ESCALATE
+  RESOLVE
+  REOPEN
+  NOTE
+}
+
+enum OversightReportType {
+  AUDIT_REPORT
+  CUSTODY_REPORT
+  INCONSISTENCY_REPORT
+  COMPLIANCE_REPORT
+}
+
+model Institution {
+  id              String            @id
+  name            String
+  type            InstitutionType
+  apiUrl          String?
+  status          InstitutionStatus @default(UNKNOWN)
+  isDemo          Boolean           @default(false)
+  lastSync        DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  institutionKeys InstitutionKey[]
+  evidenceRegistered EvidenceIndex[] @relation("EvidenceRegisteringInstitution")
+  evidenceCustodied EvidenceIndex[] @relation("EvidenceCurrentCustodian")
+  eventInstitutions EventIndex[] @relation("EventInstitution")
+  eventSources EventIndex[] @relation("EventSourceInstitution")
+  transfersSent TransferIndex[] @relation("TransferSendingInstitution")
+  transfersReceived TransferIndex[] @relation("TransferReceivingInstitution")
+  alerts Alert[]
+
+  @@map("institutions")
+}
+
+model User {
+  id           String              @id @default(uuid())
+  fullName     String
+  email        String              @unique
+  passwordHash String
+  role         UserRole            @default(READ_ONLY)
+  isActive     Boolean             @default(true)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  auditLogs    OversightAuditLog[]
+  alertReviews AlertReview[]
+  assignedAlerts Alert[] @relation("AlertAssignedReviewer")
+  reports OversightReport[]
+
+  @@map("users")
+}
+
+model OversightAuditLog {
+  id           String   @id @default(uuid())
+  userId       String
+  action       String
+  target       String?
+  outcome      String
+  details      Json?
+  timestamp    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, timestamp])
+  @@map("oversight_audit_logs")
+}
+
+model InstitutionKey {
+  id             String                @id
+  institutionId  String
+  publicKey      String
+  algorithm      SignatureAlgorithm
+  keyVersion     Int                   @default(1)
+  validFrom      DateTime
+  validUntil     DateTime?
+  status         InstitutionKeyStatus  @default(ACTIVE)
+  isDemo         Boolean               @default(false)
+  registeredAt   DateTime              @default(now())
+  institution    Institution           @relation(fields: [institutionId], references: [id])
+  eventIndexes   EventIndex[]
+  signatureVerifications SignatureVerification[]
+
+  @@unique([institutionId, keyVersion])
+  @@index([institutionId, status])
+  @@map("institution_keys")
+}
+
+model EvidenceIndex {
+  evidenceId             String                   @id
+  caseId                 String?
+  evidenceType           String?
+  registeringInstitutionId String
+  currentCustodianId     String?
+  workflowStatus         EvidenceWorkflowStatus    @default(STATUS_UNKNOWN)
+  registrationTimestamp  DateTime
+  latestEventId          String?
+  provenance             String?
+  isDemo                 Boolean                  @default(false)
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+
+  registeringInstitution Institution @relation("EvidenceRegisteringInstitution", fields: [registeringInstitutionId], references: [id])
+  currentCustodian       Institution? @relation("EvidenceCurrentCustodian", fields: [currentCustodianId], references: [id])
+  events                 EventIndex[]
+  transfers              TransferIndex[]
+  alerts                 Alert[]
+  reports                OversightReport[]
+
+  @@index([registeringInstitutionId, registrationTimestamp])
+  @@index([currentCustodianId, workflowStatus])
+  @@index([isDemo, registrationTimestamp])
+  @@map("evidence_indexes")
+}
+
+model EventIndex {
+  eventId              String                   @id
+  evidenceId           String
+  eventType            EventType
+  institutionId        String
+  actorRef             String?
+  timestamp            DateTime
+  sequenceNumber       Int
+  previousEventHash    String?
+  currentEventHash     String
+  digitalSignature     String
+  signatureAlgorithm   SignatureAlgorithm
+  signingKeyId         String?
+  canonicalPayload     Json
+  cardanoTransactionRef String?
+  sourceInstitutionId  String
+  isDemo               Boolean                  @default(false)
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+
+  evidence             EvidenceIndex            @relation(fields: [evidenceId], references: [evidenceId])
+  institution          Institution              @relation("EventInstitution", fields: [institutionId], references: [id])
+  signingKey           InstitutionKey?          @relation(fields: [signingKeyId], references: [id])
+  sourceInstitution    Institution              @relation("EventSourceInstitution", fields: [sourceInstitutionId], references: [id])
+  blockchainVerifications BlockchainVerification[]
+  signatureVerifications SignatureVerification[]
+  alerts               Alert[]
+
+  @@unique([evidenceId, sequenceNumber])
+  @@index([evidenceId, timestamp])
+  @@index([institutionId, timestamp])
+  @@index([sourceInstitutionId, timestamp])
+  @@index([isDemo, timestamp])
+  @@map("event_indexes")
+}
+
+model TransferIndex {
+  transferId           String         @id
+  evidenceId           String
+  sendingInstitutionId String
+  receivingInstitutionId String
+  initiationTimestamp  DateTime
+  acknowledgementTimestamp DateTime?
+  transferStatus       TransferStatus
+  initiationEventRef   String?
+  receiptEventRef      String?
+  sourceReferences     Json?
+  isDemo               Boolean        @default(false)
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  evidence             EvidenceIndex  @relation(fields: [evidenceId], references: [evidenceId])
+  sendingInstitution   Institution    @relation("TransferSendingInstitution", fields: [sendingInstitutionId], references: [id])
+  receivingInstitution Institution    @relation("TransferReceivingInstitution", fields: [receivingInstitutionId], references: [id])
+  alerts               Alert[]
+
+  @@index([evidenceId, initiationTimestamp])
+  @@index([receivingInstitutionId, transferStatus])
+  @@index([isDemo, initiationTimestamp])
+  @@map("transfer_indexes")
+}
+
+model BlockchainVerification {
+  verificationId        String                       @id @default(uuid())
+  eventId               String
+  blockchainNetwork     String
+  transactionRef        String?
+  expectedCommitment    String?
+  observedCommitment     String?
+  verificationResult    BlockchainVerificationResult @default(PENDING)
+  confirmationStatus    BlockchainConfirmationStatus @default(UNKNOWN)
+  checkedTimestamp      DateTime                     @default(now())
+  reason                String?
+  isDemo                Boolean                      @default(false)
+  createdAt             DateTime                     @default(now())
+
+  event                 EventIndex                   @relation(fields: [eventId], references: [eventId])
+
+  @@index([eventId, checkedTimestamp])
+  @@index([verificationResult, confirmationStatus])
+  @@map("blockchain_verifications")
+}
+
+model SignatureVerification {
+  verificationId      String                       @id @default(uuid())
+  eventId             String?
+  reportId            String?
+  institutionKeyId    String?
+  algorithm           SignatureAlgorithm
+  verificationResult  SignatureVerificationResult
+  reason              String?
+  checkedTimestamp    DateTime                     @default(now())
+  isDemo              Boolean                      @default(false)
+  createdAt           DateTime                     @default(now())
+
+  event               EventIndex?                  @relation(fields: [eventId], references: [eventId])
+  report              OversightReport?             @relation(fields: [reportId], references: [reportId])
+  institutionKey      InstitutionKey?              @relation(fields: [institutionKeyId], references: [id])
+
+  @@index([eventId, checkedTimestamp])
+  @@index([institutionKeyId, verificationResult])
+  @@index([verificationResult, checkedTimestamp])
+  @@map("signature_verifications")
+}
+
+model Alert {
+  alertId              String        @id
+  category             AlertCategory
+  severity             AlertSeverity
+  evidenceId           String?
+  eventId              String?
+  transferId           String?
+  institutionId        String?
+  detectionTimestamp   DateTime      @default(now())
+  description          String
+  supportingDetails    Json?
+  status               AlertStatus   @default(DETECTED)
+  assignedReviewerId   String?
+  isDemo               Boolean       @default(false)
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  evidence             EvidenceIndex? @relation(fields: [evidenceId], references: [evidenceId])
+  event                EventIndex?    @relation(fields: [eventId], references: [eventId])
+  transfer             TransferIndex? @relation(fields: [transferId], references: [transferId])
+  institution          Institution?   @relation(fields: [institutionId], references: [id])
+  assignedReviewer     User?          @relation("AlertAssignedReviewer", fields: [assignedReviewerId], references: [id])
+  reviews              AlertReview[]
+
+  @@index([status, severity, detectionTimestamp])
+  @@index([category, detectionTimestamp])
+  @@index([evidenceId, detectionTimestamp])
+  @@index([institutionId, status])
+  @@index([isDemo, detectionTimestamp])
+  @@map("alerts")
+}
+
+model AlertReview {
+  reviewId       String            @id @default(uuid())
+  alertId        String
+  reviewerId     String
+  action         AlertReviewAction
+  notes          String?
+  previousStatus AlertStatus
+  newStatus      AlertStatus
+  timestamp      DateTime          @default(now())
+
+  alert          Alert             @relation(fields: [alertId], references: [alertId])
+  reviewer       User              @relation(fields: [reviewerId], references: [id])
+
+  @@index([alertId, timestamp])
+  @@index([reviewerId, timestamp])
+  @@map("alert_reviews")
+}
+
+model OversightReport {
+  reportId              String              @id @default(uuid())
+  reportType            OversightReportType
+  scope                 String
+  evidenceId            String?
+  generatedByUserId     String
+  generationTimestamp   DateTime            @default(now())
+  verificationSummary   Json
+  reportLimitations     String
+  secureFileReference   String?
+  isDemo                Boolean             @default(true)
+
+  evidence              EvidenceIndex?      @relation(fields: [evidenceId], references: [evidenceId])
+  generatedBy           User                @relation(fields: [generatedByUserId], references: [id])
+  signatureVerifications SignatureVerification[]
+
+  @@index([evidenceId, generationTimestamp])
+  @@index([generatedByUserId, generationTimestamp])
+  @@index([reportType, generationTimestamp])
+  @@map("oversight_reports")
+}
