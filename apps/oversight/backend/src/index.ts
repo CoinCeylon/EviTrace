@@ -10,6 +10,7 @@ import custodyAuditRouter from "./custody-audit/custody-audit.router.js";
 import transferRouter from "./transfers/transfer.router.js";
 import signatureRouter from "./signatures/signature.router.js";
 import blockchainRouter from "./blockchain/blockchain.router.js";
+import cardanoSdkRouter from "./blockchain/cardano-sdk.router.js";
 import alertRouter from "./alerts/alert.router.js";
 import authRouter from "./auth/auth.router.js";
 import { requireAuth, requirePermission } from "./auth/auth.middleware.js";
@@ -38,6 +39,12 @@ app.use("/api/custody-audit", requireAuth, requirePermission("VIEW_OVERSIGHT"), 
 app.use("/api/transfers", requireAuth, requirePermission("VIEW_OVERSIGHT"), transferRouter);
 app.use("/api/signatures", requireAuth, requirePermission("VIEW_OVERSIGHT"), signatureRouter);
 app.use("/api/blockchain", requireAuth, requirePermission("VIEW_OVERSIGHT"), blockchainRouter);
+app.use(
+  "/api/cardano",
+  requireAuth,
+  requirePermission("VIEW_OVERSIGHT"),
+  cardanoSdkRouter
+);
 app.use("/api/alerts", requireAuth, requirePermission("VIEW_OVERSIGHT"), alertRouter);
 app.use("/api/users", requireAuth, requirePermission("MANAGE_USERS"), userRouter);
 app.use("/api/audit-logs", requireAuth, requirePermission("VIEW_AUDIT_LOGS"), auditLogRouter);
