@@ -57,3 +57,6 @@ blockchain/midnight/deployment-console/dist/
 # Midnight deployment credentials
 blockchain/midnight/.deployment-wallet-seed
 blockchain/midnight/.env.deployment
+# Local Cardano test wallets
+.env.*.local.json
+wallet_information.txt
